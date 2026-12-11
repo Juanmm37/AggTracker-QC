@@ -391,11 +391,28 @@ function keyLabel(m, k) {
   return PROP_LABELS[k] || sieveLabel(k);
 }
 function propsOf(m) { return PROP_ORDER.filter(p => (m.props || []).includes(p)); }
-function materialSelect(id, value, onchange) {
-  const groups = {};
-  db.materials.forEach(m => { const g = `${m.supplier} — ${m.source}`; (groups[g] = groups[g] || []).push(m); });
-  return `<select id="${id}" onchange="${onchange}">${Object.entries(groups).map(([g, ms]) =>
-    `<optgroup label="${esc(g)}">${ms.map(m => `<option value="${m.id}" ${m.id === value ? 'selected' : ''}>${esc(m.name)}${m.active === false ? ' (history)' : ''}</option>`).join('')}</optgroup>`).join('')}</select>`;
+// Supplier → Source → Material: three linked dropdowns. The material <select> keeps the id the views read.
+function uniq(a) { return [...new Set(a)]; }
+function materialSelect(id, value, handler) {
+  const cur = matById(value) || db.materials[0];
+  const sups = uniq(db.materials.map(m => m.supplier));
+  const srcs = uniq(db.materials.filter(m => m.supplier === cur.supplier).map(m => m.source));
+  const mats = db.materials.filter(m => m.supplier === cur.supplier && m.source === cur.source);
+  const hist = src => db.materials.filter(m => m.supplier === cur.supplier && m.source === src).every(m => m.active === false);
+  const opt = (v, label, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(label)}</option>`;
+  return `<div class="form-group"><label>Supplier</label><select id="${id}-sup" onchange="cascadePick('${id}','sup','${handler}')">${sups.map(x => opt(x, x, x === cur.supplier)).join('')}</select></div>
+    <div class="form-group"><label>Source</label><select id="${id}-src" onchange="cascadePick('${id}','src','${handler}')">${srcs.map(x => opt(x, x + (hist(x) ? ' (history)' : ''), x === cur.source)).join('')}</select></div>
+    <div class="form-group" style="min-width:240px"><label>Material</label><select id="${id}" onchange="${handler}()">${mats.map(m => opt(m.id, m.name, m.id === cur.id)).join('')}</select></div>`;
+}
+function cascadePick(id, level, handler) {
+  const sup = document.getElementById(id + '-sup').value;
+  let pool = db.materials.filter(m => m.supplier === sup);
+  if (level === 'src') pool = pool.filter(m => m.source === document.getElementById(id + '-src').value);
+  const pick = pool.find(m => m.active !== false) || pool[0];
+  if (!pick) return;
+  const sel = document.getElementById(id);
+  sel.innerHTML = `<option value="${esc(pick.id)}"></option>`; sel.value = pick.id;
+  window[handler]();
 }
 function ensureMaterial() {
   if (!db.materials.length) return null;
@@ -453,7 +470,7 @@ function renderReports() {
   const tests = testsFor(m.id).filter(t => sel.includes(t.sample_type) && (!ui.from || t.date_sampled >= ui.from) && (!ui.to || t.date_sampled <= ui.to));
   const controls = `<div class="card no-print">
     <div class="mat-bar">
-      <div class="form-group" style="min-width:280px"><label>Material</label>${materialSelect('rpt-mat', m.id, 'rptChange()')}</div>
+      ${materialSelect('rpt-mat', m.id, 'rptChange')}
       <div class="form-group"><label>Report</label><select id="rpt-kind" onchange="rptChange()">
         <option value="report" ${ui.rptKind === 'report' ? 'selected' : ''}>Report</option>
         <option value="detailed" ${ui.rptKind === 'detailed' ? 'selected' : ''}>Detailed Report</option></select></div>
@@ -614,7 +631,7 @@ function renderData() {
   const tests = testsFor(m.id).filter(t => t.sample_type === ui.dataType).sort((a, b) => a.date_sampled < b.date_sampled ? 1 : -1);
   return `<div class="card">
     <div class="mat-bar">
-      <div class="form-group" style="min-width:300px"><label>Material</label>${materialSelect('data-mat', m.id, 'dataChange()')}</div>
+      ${materialSelect('data-mat', m.id, 'dataChange')}
       ${isViewOnly() ? '' : `<button class="btn btn-primary" onclick="openTestModal(null)">+ New test</button>`}
       <span class="muted" style="margin-left:auto">${esc(m.supplier)} · ${esc(m.source)} · ${testsFor(m.id).length} tests total</span>
     </div>
@@ -726,7 +743,7 @@ function renderTargets() {
   const compare = tg.slice(0, 6);
   return `<div class="card">
     <div class="mat-bar">
-      <div class="form-group" style="min-width:300px"><label>Material</label>${materialSelect('tgt-mat', m.id, 'tgtChange()')}</div>
+      ${materialSelect('tgt-mat', m.id, 'tgtChange')}
       <div class="form-group"><label>Target year</label><select id="tgt-year" onchange="tgtChange()">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
     </div>
     <div class="info-note">The target for a year is normally based on the previous year's results. Use <b>Fill from average</b> to start from the mean of a year's tests, adjust if needed, then save.</div>
