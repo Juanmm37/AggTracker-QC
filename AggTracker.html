@@ -144,8 +144,29 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:#1f3864}
 .chk-row label{display:flex;gap:6px;align-items:center;font-size:13px;text-transform:none;font-weight:500;color:#1a1a2e;letter-spacing:0}
 .modal-bg{position:fixed;inset:0;background:rgba(20,30,50,.45);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:50;overflow:auto}
 .modal{background:#fff;border-radius:12px;padding:22px;width:min(820px,100%);box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.ws-head{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.ws-body{display:grid;grid-template-columns:250px 1fr;gap:18px;align-items:start}
+@media(max-width:820px){.ws-body{grid-template-columns:1fr}}
+.ws-mass .form-group{margin-bottom:10px}
+.ws-mass .hint{font-size:11px;color:#888}
+.ws-tbl{width:100%;border-collapse:collapse;font-size:13px}
+.ws-tbl th{background:#1f3864;color:#fff;font-size:10px;text-transform:uppercase;letter-spacing:.05em;padding:6px;font-weight:700}
+.ws-tbl td{border:1px solid #e0e4ea;padding:3px 6px;text-align:center}
+.ws-tbl td.k{font-weight:700;background:#f5f6f8}
+.ws-tbl input{width:96px;padding:4px 6px;text-align:right}
+.ws-tbl td.calc{font-variant-numeric:tabular-nums}
+.ws-tbl td.pass{font-weight:800;color:#1f3864}
+.ws-tbl td.muted2{color:#777}
+.ws-out{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.ws-out .box{border:1px solid #e0e4ea;border-radius:8px;padding:8px 12px;min-width:120px}
+.ws-out .box b{display:block;font-size:18px;color:#1f3864}
+.ws-out .box span{font-size:11px;color:#666;text-transform:uppercase;letter-spacing:.04em}
+.ws-warn{background:#ffeb9c;color:#7d5a00}
+.ws-bad{background:#ffc7ce;color:#9c0006}
+.ws-list td{cursor:pointer}
 .vals-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px}
 .muted{color:#888;font-size:12px}
+.msg-ok{color:#1a6b1a;background:#c6efce;padding:8px 12px;border-radius:6px;font-size:12px;margin:8px 0}
 .msg-err{color:#9c0006;background:#ffc7ce;padding:8px 12px;border-radius:6px;font-size:12px;margin:8px 0}
 .msg-ok{color:#1a6b1a;background:#c6efce;padding:8px 12px;border-radius:6px;font-size:12px;margin:8px 0}
 
@@ -223,6 +244,7 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:#1f3864}
     </div>
     <div class="nav">
       <button class="nav-btn active" onclick="showView('reports')">Reports</button>
+      <button class="nav-btn" onclick="showView('worksheet')">Worksheet</button>
       <button class="nav-btn" onclick="showView('data')">Test Data</button>
       <button class="nav-btn" onclick="showView('targets')">Targets</button>
       <button class="nav-btn" onclick="showView('import')">Import</button>
@@ -326,7 +348,7 @@ async function syncNow() {
 }
 
 // ── ROUTING ────────────────────────────────────────────────────────────────────
-const VIEWS = ['reports', 'data', 'targets', 'import'];
+const VIEWS = ['reports', 'worksheet', 'data', 'targets', 'import'];
 function showView(v) {
   currentView = v;
   let i = 0;
@@ -345,6 +367,7 @@ function renderView() {
     return;
   }
   if (currentView === 'reports') el.innerHTML = renderReports();
+  else if (currentView === 'worksheet') { el.innerHTML = renderWorksheet(); wsCalc(); }
   else if (currentView === 'data') el.innerHTML = renderData();
   else if (currentView === 'targets') el.innerHTML = renderTargets();
   else if (currentView === 'import') el.innerHTML = renderImport();
@@ -590,7 +613,7 @@ function monotonePath(pts) { // Fritsch–Carlson monotone cubic, pts sorted by 
   }
   return d;
 }
-function gradingChart(means, specs) {
+function gradingChart(means, specs, target) {
   const W = 700, H = 430, x0 = 70, x1 = 690, y0 = 40, y1 = 345;
   let maxS = 26.5;
   Object.keys(means).map(Number).forEach(k => { if (means[String(k)] < 99.95) { const nxt = GRID_SIEVES.find(g => g > k); if (nxt && nxt > maxS) maxS = nxt; } });
@@ -612,6 +635,7 @@ function gradingChart(means, specs) {
   };
   g += line(specs, s => s.min, 'stroke="#808080" stroke-width="1.2"');
   g += line(specs, s => s.max, 'stroke="#808080" stroke-width="1.2"');
+  if (target) g += line(target, v => v, 'stroke="#000" stroke-width="1.2" stroke-dasharray="6 4"');
   g += line(means, v => v, 'stroke="#000" stroke-width="2.6"');
   g += `<text transform="translate(22,${(y0 + y1) / 2}) rotate(-90)" font-size="10" font-weight="bold" text-anchor="middle">PERCENT PASSING (%)</text>`;
   g += `<text x="${(x0 + x1) / 2}" y="${H - 8}" font-size="10" font-weight="bold" text-anchor="middle">SIEVE SIZE (mm)</text>`;
@@ -721,6 +745,275 @@ async function deleteTest() {
   if (error) { document.getElementById('f-msg').innerHTML = `<div class="msg-err">${esc(error.message)}</div>`; return; }
   db.tests = db.tests.filter(t => t.id !== editing.id);
   closeModal(); renderView();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// WORKSHEET (technician enters masses; the app calculates % passing — replaces the Excel "Worksheet" tab)
+//   stone: individual mass retained on a dry-sieved portion + a separate wash-pass portion for 0.075 (LS-601)
+//   wash : sample washed first, then cumulative mass retained on every sieve down to 0.075 + pan (LS-602)
+// Raw masses are saved with the test in extra.worksheet so the worksheet can be reopened.
+// ══════════════════════════════════════════════════════════════════════════════
+const WS_TYPES = ['Production', 'Into Stockpile', 'Shipping', 'Out of Stockpile', 'Stockpile', 'Plant'];
+const WS_INPUT_PROPS = ['crushed', 'crushed2f', 'fe', 'aspcoated', 'ac'];   // entered directly; FM and moisture are calculated
+const FM_SIEVES = ['9.5', '4.75', '2.36', '1.18', '0.6', '0.3', '0.15'];
+let ws = null;        // the worksheet being edited (in memory only — test data never goes to localStorage)
+let wsDirty = false;
+window.addEventListener('beforeunload', e => { if (wsDirty) { e.preventDefault(); e.returnValue = ''; } });
+
+function wsDefaultMethod(m) { return (m.sieves || []).some(k => +k > 0.075 && +k <= 0.3) ? 'wash' : 'stone'; }   // has fine sieves → washed then sieved
+function wsNew(m) {
+  const counts = typesFor(m.id);
+  const common = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+  return { id: null, material_id: m.id, method: wsDefaultMethod(m), sample_type: common || 'Production', date_sampled: todayIso(),
+           sample_location: '', sampled_by: '', comments: '', wet: '', dry: '', wash_dry: '', wash_after: '', pan: '', ret: {}, props: {} };
+}
+function wsFromTest(t) {
+  const w = t.extra?.worksheet || {};
+  const p = {}; WS_INPUT_PROPS.forEach(k => { if (t.results?.[k] !== undefined) p[k] = t.results[k]; });
+  return Object.assign(wsNew(matById(t.material_id)), w, { id: t.id, material_id: t.material_id, sample_type: t.sample_type, date_sampled: t.date_sampled,
+    sample_location: t.sample_location || '', comments: t.comments || '', props: p, ret: { ...(w.ret || {}) } });
+}
+function wsEnsure() {
+  const m = ensureMaterial(); if (!m) return null;
+  if (!ws || ws.material_id !== m.id) { ws = wsNew(m); wsDirty = false; }
+  return m;
+}
+function wsChange() {   // supplier / source / material picker
+  const id = document.getElementById('ws-mat').value;
+  if (id !== ui.materialId && wsDirty && !confirm('Switch material? The numbers typed on this worksheet will be cleared.')) { renderView(); return; }
+  ui.materialId = id; saveUi(); ws = null; renderView();
+}
+function wsReset() {
+  if (wsDirty && !confirm('Start a new worksheet? The numbers typed on this one will be cleared.')) return;
+  ws = null; renderView();
+}
+function wsOpen(id) {
+  if (wsDirty && !confirm('Open another worksheet? The numbers typed on this one will be cleared.')) return;
+  ws = wsFromTest(db.tests.find(t => t.id === id)); wsDirty = false; renderView();
+  window.scrollTo(0, 0);
+}
+function wsMethod(v) { wsRead(); ws.method = v; ws.ret = {}; renderView(); }
+const num = v => (v === '' || v === null || v === undefined || isNaN(+v)) ? null : +v;
+
+// Pure calculation, shared by the live display and by the save, so the two can never disagree.
+function wsCompute(m, w) {
+  const keys = (m.sieves || []).slice().sort((a, b) => b - a);
+  const out = { rows: {}, pass: {}, warn: [], moisture: null, washLoss: null, sieveLoss: null, fm: null };
+  const dry = num(w.dry), wet = num(w.wet);
+  if (wet !== null && dry) out.moisture = (wet - dry) / dry * 100;
+  if (wet !== null && dry !== null && dry > wet) out.warn.push('Dry mass is more than the mass with moisture.');
+  if (w.method === 'stone') {
+    const coarse = keys.filter(k => k !== '0.075');
+    const first = coarse.findIndex(k => num(w.ret[k]) !== null);
+    let cum = 0;
+    coarse.forEach((k, i) => {
+      const r = num(w.ret[k]);
+      if (r !== null) cum += r;
+      const counted = first >= 0 && (i < first || r !== null);   // above the first entry nothing was retained
+      const p = counted && dry ? 100 - cum / dry * 100 : null;
+      out.rows[k] = { cum: counted ? cum : null, pass: p };
+      if (p !== null) out.pass[k] = p;
+    });
+    const wd = num(w.wash_dry), wa = num(w.wash_after);
+    if (wd && wa !== null) {
+      out.washLoss = (wd - wa) / wd * 100;
+      if (keys.includes('0.075')) { out.pass['0.075'] = out.washLoss; out.rows['0.075'] = { pass: out.washLoss }; }
+      if (wa > wd) out.warn.push('Dry mass after washing is more than before washing.');
+    }
+    const pan = num(w.pan);
+    if (dry && pan !== null) out.sieveLoss = (dry - (cum + pan)) / dry * 100;
+  } else {
+    let prev = 0, last = null;
+    const first = keys.findIndex(k => num(w.ret[k]) !== null);
+    keys.forEach((k, i) => {
+      const c = first >= 0 && i < first ? 0 : num(w.ret[k]);   // above the first entry nothing was retained
+      if (c !== null && c < prev - 1e-9) out.warn.push(`Cumulative mass on ${sieveLabel(k)} is less than on the sieve above.`);
+      if (c !== null) { prev = c; last = c; }
+      const pr = dry && c !== null ? c / dry * 100 : null;
+      out.rows[k] = { cum: c, pctRet: pr, pass: pr === null ? null : 100 - pr };
+      if (pr !== null) out.pass[k] = 100 - pr;
+    });
+    const da = num(w.wash_after), pan = num(w.pan);
+    if (dry && da !== null) {
+      out.washLoss = (dry - da) / dry * 100;
+      if (da > dry) out.warn.push('Dry mass after washing is more than before washing.');
+    }
+    if (da && last !== null && pan !== null) out.sieveLoss = (da - (last + pan)) / da * 100;
+    if ((m.props || []).includes('fm') && FM_SIEVES.slice(1).every(k => out.pass[k] !== undefined || !keys.includes(k))) {
+      out.fm = FM_SIEVES.reduce((a, k) => a + (out.pass[k] !== undefined ? 100 - out.pass[k] : 0), 0) / 100;
+    }
+  }
+  Object.entries(out.pass).forEach(([k, v]) => { if (v < -0.05 || v > 100.05) out.warn.push(`${sieveLabel(k)}: % passing is outside 0–100 — check the masses.`); });
+  if (out.sieveLoss !== null && Math.abs(out.sieveLoss) > 0.3) out.warn.push(`% loss is ${roundUp(out.sieveLoss, 2)} % (limit 0.3 %). Re-check the masses before saving.`);
+  return out;
+}
+
+function wsTargetFor(m, iso) {
+  const tg = targetsFor(m.id);
+  const y = +String(iso || todayIso()).slice(0, 4);
+  return tg.find(t => t.year === y) || tg.find(t => t.year < y) || tg[0] || null;
+}
+function wsRead() {   // copy every input into ws
+  const v = id => document.getElementById(id)?.value ?? '';
+  Object.assign(ws, { sample_type: v('ws-type'), date_sampled: v('ws-date'), sample_location: v('ws-loc'), sampled_by: v('ws-by'), comments: v('ws-com'),
+    wet: v('ws-wet'), dry: v('ws-dry'), wash_dry: v('ws-wd'), wash_after: v('ws-wa'), pan: v('ws-pan') });
+  ws.ret = {}; document.querySelectorAll('.ws-ret').forEach(i => { if (i.value !== '') ws.ret[i.dataset.k] = i.value; });
+  ws.props = {}; document.querySelectorAll('.ws-prop').forEach(i => { if (i.value !== '') ws.props[i.dataset.k] = i.value; });
+}
+function wsInput() { wsRead(); wsDirty = true; wsCalc(); }
+function wsCalc() {   // refresh the calculated cells only (keeps the cursor where the technician is typing)
+  if (!ws || !document.getElementById('ws-root')) return;
+  const m = matById(ws.material_id); const c = wsCompute(m, ws);
+  const f = (v, d = 1) => v === null || v === undefined ? '' : roundUp(v, d);
+  Object.entries(c.rows).forEach(([k, r]) => {
+    const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    set(`ws-cum-${k}`, r.cum === null || r.cum === undefined ? '' : roundUp(r.cum, 1));
+    set(`ws-pr-${k}`, f(r.pctRet));
+    set(`ws-p-${k}`, f(r.pass));
+  });
+  const box = (id, v, d, bad) => { const el = document.getElementById(id); if (!el) return; el.textContent = v === null ? '—' : roundUp(v, d); el.parentElement.className = 'box' + (bad ? ' ws-bad' : ''); };
+  box('ws-o-moist', c.moisture, 1);
+  box('ws-o-wash', c.washLoss, 1);
+  box('ws-o-loss', c.sieveLoss, 2, c.sieveLoss !== null && Math.abs(c.sieveLoss) > 0.3);
+  box('ws-o-fm', c.fm, 2);
+  const w = document.getElementById('ws-warn');
+  if (w) w.innerHTML = c.warn.length ? `<div class="info-note ws-warn">${c.warn.map(esc).join('<br>')}</div>` : '';
+  const ch = document.getElementById('ws-chart');
+  if (ch) {
+    const t = wsTargetFor(m, ws.date_sampled);
+    const tv = {}; if (t) (m.sieves || []).forEach(k => { if (typeof t.values?.[k] === 'number') tv[k] = t.values[k]; });
+    const specs = {}; const rc = wsRowsCfg(m); (m.sieves || []).forEach(k => { const sp = parseSpec(rc[k]?.spec); if (sp) specs[k] = sp; });
+    const shown = {}; Object.entries(c.pass).forEach(([k, v]) => shown[k] = +roundUp(v, 1));
+    ch.innerHTML = gradingChart(shown, specs, Object.keys(tv).length ? tv : null);
+  }
+}
+function wsRowsCfg(m) {
+  const cfg = reportCfg(m, ws?.sample_type) || {};
+  const rc = {}; (cfg.rows || []).forEach(r => rc[r.key] = r); return rc;
+}
+
+function renderWorksheet() {
+  const m = wsEnsure(); if (!m) return emptyState();
+  const w = ws, stone = w.method === 'stone';
+  const keys = (m.sieves || []).slice().sort((a, b) => b - a);
+  const t = wsTargetFor(m, w.date_sampled);
+  const rc = wsRowsCfg(m);
+  const types = [...new Set([...WS_TYPES, ...Object.keys(typesFor(m.id))])];
+  const val = v => esc(v ?? '');
+  const inp = (id, v, extra = '') => `<input type="number" step="any" min="0" id="${id}" value="${val(v)}" oninput="wsInput()" ${extra}>`;
+  const tgtCell = k => t && typeof t.values?.[k] === 'number' ? roundUp(t.values[k], 1) : '';
+  const specCell = k => esc(rc[k]?.spec || '');
+  let rows = '';
+  if (stone) {
+    keys.filter(k => k !== '0.075').forEach(k => rows += `<tr><td class="k">${sieveLabel(k)}</td>
+      <td><input type="number" step="any" min="0" class="ws-ret" data-k="${k}" value="${val(w.ret[k])}" oninput="wsInput()"></td>
+      <td class="calc" id="ws-cum-${k}"></td><td class="calc pass" id="ws-p-${k}"></td><td class="muted2">${tgtCell(k)}</td><td class="muted2">${specCell(k)}</td></tr>`);
+    if (keys.includes('0.075')) rows += `<tr><td class="k">0.075</td><td colspan="2" class="muted2" style="font-size:11px">LOSS BY WASHING (LS-601)</td>
+      <td class="calc pass" id="ws-p-0.075"></td><td class="muted2">${tgtCell('0.075')}</td><td class="muted2">${specCell('0.075')}</td></tr>`;
+    rows += `<tr><td class="k">PAN</td><td>${inp('ws-pan', w.pan)}</td><td colspan="4"></td></tr>`;
+  } else {
+    keys.forEach(k => rows += `<tr><td class="k">${sieveLabel(k)}</td>
+      <td><input type="number" step="any" min="0" class="ws-ret" data-k="${k}" value="${val(w.ret[k])}" oninput="wsInput()"></td>
+      <td class="calc" id="ws-pr-${k}"></td><td class="calc pass" id="ws-p-${k}"></td><td class="muted2">${tgtCell(k)}</td><td class="muted2">${specCell(k)}</td></tr>`);
+    rows += `<tr><td class="k">PAN</td><td>${inp('ws-pan', w.pan)}</td><td colspan="4"></td></tr>`;
+  }
+  const head = stone
+    ? '<th>Sieve size</th><th>Individual mass retained (g)</th><th>Cumulative mass retained (g)</th><th>% Passing</th>'
+    : '<th>Sieve size</th><th>Cumulative mass retained (g)</th><th>% Retained</th><th>% Passing</th>';
+  const props = WS_INPUT_PROPS.filter(k => (m.props || []).includes(k));
+  const recent = testsFor(m.id).filter(x => x.extra?.worksheet).sort((a, b) => (a.date_sampled < b.date_sampled ? 1 : -1)).slice(0, 15);
+  const ro = isViewOnly() ? 'disabled' : '';
+  return `<div class="card no-print">
+    <div class="mat-bar">
+      ${materialSelect('ws-mat', m.id, 'wsChange')}
+      <div class="form-group"><label>Method</label><select id="ws-method" onchange="wsMethod(this.value)" ${ro}>
+        <option value="stone" ${stone ? 'selected' : ''}>Stone — separate wash portion (LS-601)</option>
+        <option value="wash" ${!stone ? 'selected' : ''}>Washed, then sieved (LS-602)</option></select></div>
+      <button class="btn" onclick="wsReset()">New worksheet</button>
+      <button class="btn" onclick="window.print()">Print</button>
+    </div>
+  </div>
+  <div class="card" id="ws-root">
+    <div class="section-title">${w.id ? 'Editing saved worksheet' : 'New worksheet'} — ${esc(m.name)}</div>
+    <div class="ws-head">
+      <div class="form-group"><label>Material type</label><input value="${esc(m.name)}" disabled></div>
+      <div class="form-group"><label>Supplier</label><input value="${esc(m.supplier)}" disabled></div>
+      <div class="form-group"><label>Source</label><input value="${esc(m.source)}" disabled></div>
+      <div class="form-group"><label>Date sampled</label><input type="date" id="ws-date" value="${val(w.date_sampled)}" oninput="wsInput()" onchange="wsRead();renderView()" ${ro}></div>
+      <div class="form-group"><label>Sample location</label><input id="ws-loc" value="${val(w.sample_location)}" placeholder="e.g. Stockpile #3, Belt" oninput="wsInput()" ${ro}></div>
+      <div class="form-group"><label>Sample type</label><select id="ws-type" onchange="wsInput()" ${ro}>${types.map(x => `<option ${x === w.sample_type ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Sampled by</label><input id="ws-by" value="${val(w.sampled_by)}" oninput="wsInput()" ${ro}></div>
+    </div>
+    <div class="ws-body">
+      <div class="ws-mass">
+        <div class="form-group"><label>Mass with moisture (g)</label>${inp('ws-wet', w.wet, ro)}</div>
+        ${stone ? `
+        <div class="form-group"><label>Dry mass (g)</label>${inp('ws-dry', w.dry, ro)}<span class="hint">Used for the gradation</span></div>
+        <div class="form-group"><label>Dry mass — wash pass (g)</label>${inp('ws-wd', w.wash_dry, ro)}<span class="hint">Separate portion, 2,500 g min.</span></div>
+        <div class="form-group"><label>Dry mass after washing (g)</label>${inp('ws-wa', w.wash_after, ro)}</div>` : `
+        <div class="form-group"><label>Dry mass before washing (g)</label>${inp('ws-dry', w.dry, ro)}<span class="hint">Used for the gradation</span></div>
+        <div class="form-group"><label>Dry mass after washing (g)</label>${inp('ws-wa', w.wash_after, ro)}</div>`}
+        ${props.map(k => `<div class="form-group"><label>${esc(PROP_LABELS[k])}</label><input type="number" step="any" min="0" class="ws-prop" data-k="${k}" value="${val(w.props[k])}" oninput="wsInput()" ${ro}></div>`).join('')}
+      </div>
+      <div>
+        <table class="ws-tbl"><thead><tr>${head}<th>${t ? t.year + ' Target' : 'Target'}</th><th>Specification</th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="ws-out">
+          <div class="box"><span>% Moisture</span><b id="ws-o-moist">—</b></div>
+          <div class="box"><span>${stone ? 'Loss by washing %' : '% Washed out'}</span><b id="ws-o-wash">—</b></div>
+          <div class="box"><span>% Loss (&lt; 0.3)</span><b id="ws-o-loss">—</b></div>
+          ${(m.props || []).includes('fm') && !stone ? '<div class="box"><span>FM</span><b id="ws-o-fm">—</b></div>' : ''}
+        </div>
+        <div id="ws-warn"></div>
+      </div>
+    </div>
+    <div id="ws-chart" style="margin-top:14px;max-width:760px"></div>
+    <div class="form-group" style="margin-top:10px"><label>Comments</label><input id="ws-com" value="${val(w.comments)}" oninput="wsInput()" ${ro}></div>
+    <div id="ws-msg"></div>
+    ${isViewOnly() ? '' : `<div class="row no-print" style="margin-top:14px">
+      <button class="btn btn-primary" onclick="wsSave()">${w.id ? 'Save changes' : 'Save test'}</button>
+      ${w.id ? `<span class="muted">Saved tests also appear on Test Data and in the reports.</span>` : ''}
+    </div>`}
+  </div>
+  <div class="card no-print">
+    <div class="section-title">Worksheets saved for this material</div>
+    ${recent.length ? `<table class="data-table ws-list"><thead><tr><th>Date sampled</th><th>Sample type</th><th>Location</th><th>Tested by</th></tr></thead><tbody>
+      ${recent.map(x => `<tr onclick="wsOpen('${x.id}')"><td>${fmtDate(x.date_sampled)}</td><td>${esc(x.sample_type)}</td><td>${esc(x.sample_location || '')}</td><td>${esc(x.extra?.worksheet?.tested_by || x.created_by || '')}</td></tr>`).join('')}
+    </tbody></table>` : '<div class="empty-state">None yet. Worksheets you save here show up in this list so you can reopen them.</div>'}
+  </div>`;
+}
+
+async function wsSave() {
+  wsRead();
+  const m = matById(ws.material_id); const c = wsCompute(m, ws);
+  const msg = document.getElementById('ws-msg');
+  const errs = [];
+  if (!ws.date_sampled) errs.push('Date sampled is required.');
+  if (!ws.sample_location.trim()) errs.push('Sample location is required.');
+  if (!num(ws.dry)) errs.push('Dry mass is required.');
+  if (!Object.keys(ws.ret).length) errs.push('Enter the masses retained on the sieves.');
+  if (c.warn.some(x => /outside 0–100|less than on the sieve above|more than/.test(x))) errs.push('Fix the problems highlighted in yellow first.');
+  if (errs.length) { msg.innerHTML = `<div class="msg-err">${errs.map(esc).join('<br>')}</div>`; return; }
+  if (c.sieveLoss !== null && Math.abs(c.sieveLoss) > 0.3 && !confirm(`% loss is ${roundUp(c.sieveLoss, 2)} %, above the 0.3 % limit. Save anyway?`)) return;
+  // the same rounded numbers the technician sees on screen
+  const res = {};
+  Object.entries(c.pass).forEach(([k, v]) => res[k] = +roundUp(v, 1));
+  if ((m.props || []).includes('moisture') && c.moisture !== null) res.moisture = +roundUp(c.moisture, 1);
+  if (c.fm !== null) res.fm = +roundUp(c.fm, 2);
+  Object.entries(ws.props).forEach(([k, v]) => { if (num(v) !== null) res[k] = +v; });
+  const prev = ws.id ? db.tests.find(x => x.id === ws.id) : null;
+  if (prev?.results?.qty !== undefined) res.qty = prev.results.qty;
+  const worksheet = { method: ws.method, wet: ws.wet, dry: ws.dry, wash_dry: ws.wash_dry, wash_after: ws.wash_after, pan: ws.pan, ret: ws.ret,
+                      sampled_by: ws.sampled_by, tested_by: prev?.extra?.worksheet?.tested_by || currentUser.name };
+  const row = { material_id: m.id, sample_type: ws.sample_type, date_sampled: ws.date_sampled, sample_location: ws.sample_location.trim(),
+                comments: ws.comments.trim() || null, results: res, extra: Object.assign({}, prev?.extra || {}, { worksheet }),
+                updated_by: currentUser.name, updated_at: new Date().toISOString() };
+  const out = ws.id ? await _db.from('agg_tests').update(row).eq('id', ws.id).select()
+                    : await _db.from('agg_tests').insert({ ...row, created_by: currentUser.name, status: 'approved' }).select();
+  if (out.error) { msg.innerHTML = `<div class="msg-err">${esc(out.error.message)}</div>`; return; }
+  const saved = out.data[0];
+  db.tests = db.tests.filter(x => x.id !== saved.id).concat(saved);
+  ws = wsFromTest(saved); wsDirty = false; renderView();
+  document.getElementById('ws-msg').innerHTML = `<div class="msg-ok">Saved — ${fmtDate(saved.date_sampled)}, ${esc(saved.sample_type)}. It now shows on Test Data and in the reports.</div>`;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
