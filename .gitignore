@@ -1,0 +1,7 @@
+# Company test data and local-only files: never publish (repo is public)
+import/
+test/
+tools/
+ANALYSIS.md
+.claude/
+.DS_Store
