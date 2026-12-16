@@ -1257,7 +1257,7 @@ function renderTargets() {
       ${materialSelect('tgt-mat', m.id, 'tgtChange')}
       <div class="form-group"><label>Target year</label><select id="tgt-year" onchange="tgtPick=null;tgtChange()">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
     </div>
-    <div class="info-note">Two ways to start a target: <b>Fill from mix designs</b> (below — the way the Excel targets were set: the average of the ticked mix design gradations), or <b>Fill from average</b> of a year's tests, where you can untick outliers. Adjust if needed, then save.</div>
+    <div class="info-note">The target normally comes from the latest mix design: use <b>Fill from mix designs</b> below. <b>Fill from average</b> of a year's tests (with outliers left out) is there to compare. Adjust if needed, then save.</div>
     ${isViewOnly() ? '' : `<div class="row" style="margin-bottom:12px">
       <span class="muted">Fill from average of</span>
       <select id="avg-year" style="width:auto">${[...new Set([year - 1, year - 2, year, defYear])].sort((a, b) => b - a).map(y => `<option ${y === defYear ? 'selected' : ''}>${y}</option>`).join('')}</select>
@@ -1281,43 +1281,52 @@ function renderTargets() {
 
 // ── Mix design gradations (from the Excel "Mix Design Gradations" tables; Mark adds new ones each year) ──
 // Stored with the material in agg_materials.report_cfg.mix_designs = [{id, lab, year, date, note, values}]
-let tgtMix = null;        // { material_id, target_year, ticked: Set<designId> }
+let tgtMix = null;        // { material_id, target_year, n: 1 | 2 } — use the latest design, or the last two
 let tgtLastFill = null;   // 'mix' | 'tests' — what filled the target boxes last (saved as the target's basis)
 let mixEditing = null;
-function mixDesigns(m) { return (m.report_cfg?.mix_designs || []).slice().sort((a, b) => (String(a.year) + a.lab).localeCompare(String(b.year) + b.lab)); }
 function mixYear(d) { return parseInt(String(d.year)) || 0; }
+function mixDesigns(m) {   // oldest → newest
+  return (m.report_cfg?.mix_designs || []).map((d, i) => [d, i]).sort((a, b) =>
+    (mixYear(a[0]) - mixYear(b[0])) || String(a[0].year).localeCompare(String(b[0].year)) || String(a[0].date || '').localeCompare(String(b[0].date || '')) || (a[1] - b[1])).map(x => x[0]);
+}
 function mixDefault(m, year, basis) {
+  const n = basis?.source === 'mix' ? Math.min(2, Math.max(1, basis.designs.length)) : 1;
+  return { material_id: m.id, target_year: year, n };
+}
+// The designs the target comes from: the latest design for this target year (or older), plus the one before when "last two" is picked
+function mixUsed(m) {
   const ds = mixDesigns(m);
-  let ticked = [];
-  if (basis?.source === 'mix') ticked = basis.designs.map(d => d.id);
-  else {
-    ticked = ds.filter(d => mixYear(d) === year || mixYear(d) === year - 1).map(d => d.id);   // this year's and last year's designs
-    if (!ticked.length && ds.length) ticked = [ds[ds.length - 1].id];
-  }
-  return { material_id: m.id, target_year: year, ticked: new Set(ticked) };
+  const upTo = ds.filter(d => mixYear(d) <= tgtMix.target_year);
+  return (upTo.length ? upTo : ds).slice(-tgtMix.n);
 }
 function mixAvg(m, keys) {
-  const ds = mixDesigns(m).filter(d => tgtMix.ticked.has(d.id));
+  const ds = mixUsed(m);
   const out = {};
   keys.forEach(k => { const v = ds.map(d => d.values?.[k]).filter(x => typeof x === 'number'); if (v.length) out[k] = v.reduce((a, b) => a + b, 0) / v.length; });
-  return { out, n: ds.length };
+  return { out, n: ds.length, ds };
 }
 function renderMixDesigns(m, year, basis) {
   const ds = mixDesigns(m);
   const keys = tgtKeys(m).filter(k => k !== 'moisture');
   const shown = keys.filter(k => ds.some(d => typeof d.values?.[k] === 'number'));
   const edit = canApprove();
-  const { out, n } = tgtMix ? mixAvg(m, shown) : { out: {}, n: 0 };
+  const { out, n, ds: used } = ds.length && tgtMix ? mixAvg(m, shown) : { out: {}, n: 0, ds: [] };
+  const usedIds = new Set(used.map(d => d.id));
+  const later = ds.filter(d => mixYear(d) > year).length;
   return `<div class="card">
     <div class="section-title">Mix designs — ${esc(m.name)}</div>
-    ${ds.length ? `<div class="info-note">Tick the mix designs to average for the ${year} target (this year's and last year's are ticked to start), then click <b>Fill from mix designs</b>.</div>
-    <div class="data-wrap"><table class="data-table"><thead><tr><th>Use</th><th>Lab</th><th>Year</th>${shown.map(k => `<th>${esc(keyLabel(m, k))}</th>`).join('')}${edit ? '<th></th>' : ''}</tr></thead><tbody>
-      ${ds.slice().reverse().map(d => { const on = tgtMix?.ticked.has(d.id); return `<tr style="${on ? 'background:#f5f8ff' : ''}">
-        <td><input type="checkbox" ${on ? 'checked' : ''} ${isViewOnly() ? 'disabled' : ''} onchange="mixTick('${esc(d.id)}', this.checked)"></td>
+    ${ds.length ? `<div class="info-note">The ${year} target comes from the latest mix design gradation (e.g. the samples taken in December ${year - 1} for the ${year} mix designs). Pick the latest design, or the average of the last two, then click <b>Fill from mix designs</b>.${later ? ` Designs newer than ${year} are not used.` : ''}</div>
+    <div class="row" style="margin:6px 0 10px;gap:18px">
+      <label style="font-weight:600"><input type="radio" name="mix-n" ${tgtMix.n === 1 ? 'checked' : ''} ${isViewOnly() ? 'disabled' : ''} onchange="mixSetN(1)"> Latest mix design</label>
+      <label style="font-weight:600"><input type="radio" name="mix-n" ${tgtMix.n === 2 ? 'checked' : ''} ${isViewOnly() || ds.length < 2 ? 'disabled' : ''} onchange="mixSetN(2)"> Average of the last two</label>
+    </div>
+    <div class="data-wrap"><table class="data-table"><thead><tr><th>Used</th><th>Lab</th><th>Year</th>${shown.map(k => `<th>${esc(keyLabel(m, k))}</th>`).join('')}${edit ? '<th></th>' : ''}</tr></thead><tbody>
+      ${ds.slice().reverse().map(d => { const on = usedIds.has(d.id); return `<tr style="${on ? 'background:#f5f8ff;font-weight:700' : 'color:#888'}">
+        <td>${on ? '✔' : ''}</td>
         <td>${esc(d.lab)}${d.note ? ` <span class="muted">(${esc(d.note)})</span>` : ''}</td><td>${esc(d.year)}</td>
         ${shown.map(k => `<td>${typeof d.values?.[k] === 'number' ? roundUp(d.values[k], tgtDec(k)) : ''}</td>`).join('')}
         ${edit ? `<td><button class="btn btn-sm" onclick="mixOpen('${esc(d.id)}')">Edit</button></td>` : ''}</tr>`; }).join('')}
-      <tr style="font-weight:800;background:#eef2f9"><td></td><td colspan="2" class="l">Average (${n} ticked)</td>${shown.map(k => `<td>${out[k] !== undefined ? roundUp(out[k], tgtDec(k)) : ''}</td>`).join('')}${edit ? '<td></td>' : ''}</tr>
+      <tr style="font-weight:800;background:#eef2f9"><td></td><td colspan="2" class="l">${n === 1 ? 'Target (latest design)' : `Target (average of ${n})`}</td>${shown.map(k => `<td>${out[k] !== undefined ? roundUp(out[k], tgtDec(k)) : ''}</td>`).join('')}${edit ? '<td></td>' : ''}</tr>
     </tbody></table></div>` : '<div class="empty-state">No mix designs recorded for this material yet.</div>'}
     <div class="row" style="margin-top:10px">
       ${ds.length && !isViewOnly() ? `<button class="btn btn-primary btn-sm" onclick="mixFill()">Fill from mix designs</button>` : ''}
@@ -1325,16 +1334,16 @@ function renderMixDesigns(m, year, basis) {
     </div>
   </div>`;
 }
-function mixTick(id, on) { if (on) tgtMix.ticked.add(id); else tgtMix.ticked.delete(id); const keep = [...document.querySelectorAll('.t-val')].map(i => i.value); renderView(); document.querySelectorAll('.t-val').forEach((i, j) => i.value = keep[j]); }
+function mixSetN(n) { tgtMix.n = n; const keep = [...document.querySelectorAll('.t-val')].map(i => i.value); renderView(); document.querySelectorAll('.t-val').forEach((i, j) => i.value = keep[j]); }
 function mixFill() {
   const m = matById(ui.materialId);
-  const { out, n } = mixAvg(m, tgtKeys(m).filter(k => k !== 'moisture'));
+  const { out, n, ds: used } = mixAvg(m, tgtKeys(m).filter(k => k !== 'moisture'));
   const msg = document.getElementById('t-msg');
-  if (!n) { msg.innerHTML = '<div class="msg-err">Tick at least one mix design.</div>'; return; }
+  if (!n) { msg.innerHTML = '<div class="msg-err">No mix design to use.</div>'; return; }
   document.querySelectorAll('.t-val').forEach(i => { const k = i.dataset.k; if (k === 'moisture') return; i.value = out[k] !== undefined ? roundUp(out[k], tgtDec(k)) : ''; });
   tgtLastFill = 'mix';
-  const names = mixDesigns(m).filter(d => tgtMix.ticked.has(d.id)).map(d => `${d.lab} ${d.year}`.trim());
-  msg.innerHTML = `<div class="msg-ok">Filled from the average of ${n} mix design${n > 1 ? 's' : ''}: ${names.map(esc).join(', ')}. Review, then save.</div>`;
+  const names = used.map(d => `${d.lab} ${d.year}`.trim());
+  msg.innerHTML = `<div class="msg-ok">Filled from ${n > 1 ? `the average of the last ${n} mix designs` : 'the latest mix design'}: ${names.map(esc).join(', ')}. Review, then save.</div>`;
   window.scrollTo(0, 0);
 }
 function mixOpen(id) {
@@ -1381,7 +1390,6 @@ async function mixSave() {
   const list = mixDesigns(m).filter(x => x.id !== rec.id).concat(rec);
   const err = await mixWrite(m, list);
   if (err) { document.getElementById('md-msg').innerHTML = `<div class="msg-err">${esc(err)}</div>`; return; }
-  if (!mixEditing.id && tgtMix) tgtMix.ticked.add(rec.id);
   closeModal(); renderView();
 }
 async function mixDelete() {
@@ -1389,7 +1397,6 @@ async function mixDelete() {
   const m = matById(ui.materialId);
   const err = await mixWrite(m, mixDesigns(m).filter(x => x.id !== mixEditing.id));
   if (err) { document.getElementById('md-msg').innerHTML = `<div class="msg-err">${esc(err)}</div>`; return; }
-  tgtMix?.ticked.delete(mixEditing.id);
   closeModal(); renderView();
 }
 
@@ -1460,7 +1467,7 @@ async function saveTarget(year) {
   document.querySelectorAll('.t-val').forEach(i => { const v = i.value.trim(); if (v !== '') vals[i.dataset.k] = isFinite(+v) ? +roundUp(+v, tgtDec(i.dataset.k)) : v; });
   const prev = targetsFor(ui.materialId).find(t => t.year === year)?.values?._basis;
   if (tgtLastFill === 'mix' && tgtMix && tgtMix.material_id === ui.materialId && tgtMix.target_year === year) {
-    const ds = mixDesigns(matById(ui.materialId)).filter(d => tgtMix.ticked.has(d.id));
+    const ds = mixUsed(matById(ui.materialId));
     vals._basis = { source: 'mix', designs: ds.map(d => ({ id: d.id, lab: d.lab, year: d.year })) };
   } else if (tgtLastFill === 'tests' && tgtPick && tgtPick.material_id === ui.materialId && tgtPick.target_year === year && !tgtPick.viewOnly) {
     const all = tgtTests();
