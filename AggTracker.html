@@ -976,7 +976,7 @@ function renderWorksheet() {
   const val = v => esc(v ?? '');
   const inp = (id, v) => `<input type="number" step="any" min="0" id="${id}" value="${val(v)}" oninput="wsInput()" ${ro}>`;
   const retInp = k => `<input type="number" step="any" min="0" class="ws-ret" data-k="${k}" value="${val(w.ret[k])}" oninput="wsInput()" ${ro}>`;
-  const tgtCell = k => t && typeof t.values?.[k] === 'number' ? roundUp(t.values[k], 1) : '';
+  const tgtCell = k => t && typeof t.values?.[k] === 'number' ? roundUp(t.values[k], tgtDec(k)) : '';
   const specCell = k => esc(rc[k]?.spec || '');
   let rows = '';
   if (stone) {
@@ -1222,64 +1222,135 @@ function startDashPoll() {
 
 // ══════════════════════════════════════════════════════════════════════════════
 // TARGETS (yearly targets; Mark sets next year's in December)
+// Sieves are shown and saved to 1 decimal, the 0.075 (wash) to 2, % AC and FM to 2 — half-up (roundUp).
+// "Fill from average" lists the tests used so Mark can untick outliers; the ticked tests make the average,
+// and the choice is saved with the target in values._basis so it can be seen again later.
 // ══════════════════════════════════════════════════════════════════════════════
+let tgtPick = null;   // { year, type, excluded: Set<testId> } while Mark is choosing tests
+function tgtDec(k) { return k === '0.075' ? 2 : (PROP_DEC[k] ?? 1); }
+function tgtFmt(k, v) { return typeof v === 'number' && isFinite(v) ? roundUp(v, tgtDec(k)) : (v ?? ''); }
 function tgtChange() {
   const newMat = document.getElementById('tgt-mat').value;
   ui.tgtYear = newMat !== ui.materialId ? '' : (document.getElementById('tgt-year')?.value || '');
-  ui.materialId = newMat; saveUi(); renderView();
+  ui.materialId = newMat; saveUi(); tgtPick = null; renderView();
 }
+function tgtKeys(m) { return [...(m.sieves || []), ...propsOf(m)]; }
 function renderTargets() {
   const m = ensureMaterial(); if (!m) return emptyState();
   const tg = targetsFor(m.id);
   const nextYear = new Date().getFullYear() + 1;
   const years = [...new Set([nextYear, ...tg.map(t => t.year)])].sort((a, b) => b - a);
   const year = +ui.tgtYear || years[0];
-  const cur = tg.find(t => t.year === year)?.values || {};
-  const keys = [...(m.sieves || []), ...propsOf(m)];
+  const saved = tg.find(t => t.year === year);
+  const cur = saved?.values || {};
+  const basis = cur._basis;
+  const keys = tgtKeys(m);
   const types = Object.keys(typesFor(m.id));
   const compare = tg.slice(0, 6);
+  const ro = isViewOnly() ? 'readonly' : '';
+  const defType = basis?.type || (types.includes('Production') ? 'Production' : types[0]);
+  const defYear = basis?.year || year - 1;
+  setTimeout(() => { if (tgtPick && tgtPick.material_id === m.id && tgtPick.target_year === year) tgtShowBasis(); }, 0);
   return `<div class="card">
     <div class="mat-bar">
       ${materialSelect('tgt-mat', m.id, 'tgtChange')}
-      <div class="form-group"><label>Target year</label><select id="tgt-year" onchange="tgtChange()">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Target year</label><select id="tgt-year" onchange="tgtPick=null;tgtChange()">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
     </div>
-    <div class="info-note">The target for a year is normally based on the previous year's results. Use <b>Fill from average</b> to start from the mean of a year's tests, adjust if needed, then save.</div>
+    <div class="info-note">The target for a year is normally based on the previous year's results. <b>Fill from average</b> lists the tests it uses — untick any outliers and the average updates. Adjust if needed, then save.</div>
     ${isViewOnly() ? '' : `<div class="row" style="margin-bottom:12px">
       <span class="muted">Fill from average of</span>
-      <select id="avg-year" style="width:auto">${[year - 1, year - 2, year].map(y => `<option>${y}</option>`).join('')}</select>
-      <select id="avg-type" style="width:auto">${types.map(t => `<option ${t === 'Production' ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <select id="avg-year" style="width:auto">${[...new Set([year - 1, year - 2, year, defYear])].sort((a, b) => b - a).map(y => `<option ${y === defYear ? 'selected' : ''}>${y}</option>`).join('')}</select>
+      <select id="avg-type" style="width:auto">${types.map(t => `<option ${t === defType ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <span class="muted">tests</span>
       <button class="btn btn-sm" onclick="fillTargetFromAvg()">Fill from average</button>
     </div>`}
-    <div class="vals-grid">${keys.map(k => `<div class="form-group"><label>${esc(keyLabel(m, k))}</label><input class="t-val" data-k="${k}" value="${esc(cur[k] ?? '')}" ${isViewOnly() ? 'readonly' : ''}></div>`).join('')}</div>
+    ${basis ? `<div class="muted" style="margin-bottom:10px">Saved ${year} target is the average of ${basis.n} ${esc(basis.type)} tests from ${basis.year}${basis.excluded?.length ? `, ${basis.excluded.length} left out as outliers` : ''}${saved?.updated_by ? ` (${esc(saved.updated_by)})` : ''}. <a href="#" onclick="tgtShowSaved();return false">Show the tests</a></div>` : ''}
+    <div class="vals-grid">${keys.map(k => `<div class="form-group"><label>${esc(keyLabel(m, k))}</label><input class="t-val" data-k="${k}" value="${esc(tgtFmt(k, cur[k]))}" ${ro}></div>`).join('')}</div>
     <div id="t-msg"></div>
     ${isViewOnly() ? '' : `<div class="row" style="margin-top:12px"><button class="btn btn-primary" onclick="saveTarget(${year})">Save ${year} target</button></div>`}
   </div>
+  <div class="card" id="t-basis-card" style="display:none"><div id="t-basis"></div></div>
   <div class="card"><div class="section-title">Target history</div>
     ${compare.length ? `<div class="data-wrap"><table class="data-table"><tr><th>Sieve / property</th>${compare.map(t => `<th>${t.year}</th>`).join('')}</tr>
-      ${keys.map(k => `<tr><td class="l">${esc(keyLabel(m, k))}</td>${compare.map(t => `<td>${esc(t.values?.[k] ?? '')}</td>`).join('')}</tr>`).join('')}</table></div>` : '<div class="muted">No targets saved for this material yet.</div>'}
+      ${keys.map(k => `<tr><td class="l">${esc(keyLabel(m, k))}</td>${compare.map(t => `<td>${esc(tgtFmt(k, t.values?.[k]))}</td>`).join('')}</tr>`).join('')}</table></div>` : '<div class="muted">No targets saved for this material yet.</div>'}
   </div>`;
+}
+function tgtTests() {
+  return testsFor(tgtPick.material_id).filter(t => t.sample_type === tgtPick.type && t.date_sampled.startsWith(String(tgtPick.year)))
+    .sort((a, b) => a.date_sampled < b.date_sampled ? -1 : 1);
 }
 function fillTargetFromAvg() {
   const m = matById(ui.materialId);
-  const y = document.getElementById('avg-year').value, type = document.getElementById('avg-type').value;
-  const tests = testsFor(m.id).filter(t => t.sample_type === type && t.date_sampled.startsWith(y));
-  const msg = document.getElementById('t-msg');
-  if (!tests.length) { msg.innerHTML = `<div class="msg-err">No ${esc(type)} tests in ${y}.</div>`; return; }
+  const tYear = +document.getElementById('tgt-year').value;
+  const y = +document.getElementById('avg-year').value, type = document.getElementById('avg-type').value;
+  const basis = targetsFor(m.id).find(t => t.year === tYear)?.values?._basis;
+  const same = basis && basis.year === y && basis.type === type;
+  tgtPick = { material_id: m.id, target_year: tYear, year: y, type, excluded: new Set(same ? basis.excluded || [] : []) };
+  if (!tgtTests().length) { tgtPick = null; document.getElementById('t-msg').innerHTML = `<div class="msg-err">No ${esc(type)} tests in ${y}.</div>`; return; }
+  tgtApply(); tgtShowBasis();
+}
+function tgtShowSaved() {
+  const m = matById(ui.materialId); const tYear = +document.getElementById('tgt-year').value;
+  const b = targetsFor(m.id).find(t => t.year === tYear)?.values?._basis; if (!b) return;
+  tgtPick = { material_id: m.id, target_year: tYear, year: b.year, type: b.type, excluded: new Set(b.excluded || []), viewOnly: true };
+  tgtShowBasis();
+}
+function tgtToggle(id, on) {
+  if (on) tgtPick.excluded.delete(id); else tgtPick.excluded.add(id);
+  tgtPick.viewOnly = false;
+  tgtApply(); tgtShowBasis();
+}
+function tgtAll(on) { tgtTests().forEach(t => on ? tgtPick.excluded.delete(t.id) : tgtPick.excluded.add(t.id)); tgtPick.viewOnly = false; tgtApply(); tgtShowBasis(); }
+function tgtApply() {   // put the average of the ticked tests into the target boxes
+  const m = matById(tgtPick.material_id);
+  const used = tgtTests().filter(t => !tgtPick.excluded.has(t.id));
   document.querySelectorAll('.t-val').forEach(i => {
-    const s = statsFor(tests, i.dataset.k);
-    if (s.n && i.dataset.k !== 'moisture') i.value = roundUp(s.mean, PROP_DEC[i.dataset.k] ?? 1);
+    if (i.dataset.k === 'moisture') return;   // moisture is not a target
+    const s = statsFor(used, i.dataset.k);
+    i.value = s.n ? roundUp(s.mean, tgtDec(i.dataset.k)) : '';
   });
-  msg.innerHTML = `<div class="msg-ok">Filled from the average of ${tests.length} ${esc(type)} tests in ${y}. Review, then save.</div>`;
+  const left = tgtTests().length - used.length;
+  document.getElementById('t-msg').innerHTML = used.length
+    ? `<div class="msg-ok">Filled from the average of ${used.length} ${esc(tgtPick.type)} tests in ${tgtPick.year}${left ? ` (${left} left out)` : ''}. Review, then save.</div>`
+    : `<div class="msg-err">Every test is unticked — tick at least one.</div>`;
+}
+function tgtShowBasis() {
+  const card = document.getElementById('t-basis-card'), el = document.getElementById('t-basis');
+  if (!card || !tgtPick) return;
+  const m = matById(tgtPick.material_id);
+  const all = tgtTests();
+  const used = all.filter(t => !tgtPick.excluded.has(t.id));
+  const keys = tgtKeys(m).filter(k => all.some(t => typeof t.results?.[k] === 'number'));
+  const st = {}; keys.forEach(k => st[k] = statsFor(used, k));
+  // shade a value more than 2 standard deviations from the average of the ticked tests, to help spot outliers
+  const far = (k, v) => typeof v === 'number' && st[k].sd && Math.abs(v - st[k].mean) > 2 * st[k].sd;
+  const ro = isViewOnly() || tgtPick.viewOnly ? 'disabled' : '';
+  card.style.display = '';
+  el.innerHTML = `<div class="section-title">Tests in the average — ${esc(tgtPick.type)}, ${tgtPick.year} (${used.length} of ${all.length})</div>
+    <div class="info-note">Untick a test to leave it out of the average. Values shaded red are more than 2 standard deviations from the average — possible outliers. Leaving a test out does not delete it; it stays in Test Records and the reports.</div>
+    ${ro ? '' : `<div class="row" style="margin-bottom:8px"><button class="btn btn-sm" onclick="tgtAll(true)">Tick all</button></div>`}
+    <div class="data-wrap"><table class="data-table"><thead><tr><th>Use</th><th>Date sampled</th><th>Location</th>${keys.map(k => `<th>${esc(keyLabel(m, k))}</th>`).join('')}</tr></thead><tbody>
+    ${all.map(t => { const on = !tgtPick.excluded.has(t.id); return `<tr style="${on ? '' : 'opacity:.45;text-decoration:line-through'}">
+      <td><input type="checkbox" ${on ? 'checked' : ''} ${ro} onchange="tgtToggle('${t.id}', this.checked)"></td><td>${fmtDate(t.date_sampled)}</td><td>${esc(t.sample_location || '')}</td>
+      ${keys.map(k => { const v = t.results?.[k]; return `<td${on && far(k, v) ? ' class="ws-bad"' : ''}>${typeof v === 'number' ? roundUp(v, tgtDec(k)) : ''}</td>`; }).join('')}</tr>`; }).join('')}
+    <tr style="font-weight:800;background:#eef2f9"><td></td><td colspan="2" class="l">Average (${used.length} tests)</td>${keys.map(k => `<td>${st[k].n ? roundUp(st[k].mean, tgtDec(k)) : ''}</td>`).join('')}</tr>
+    </tbody></table></div>`;
 }
 async function saveTarget(year) {
   const vals = {};
-  document.querySelectorAll('.t-val').forEach(i => { const v = i.value.trim(); if (v !== '') vals[i.dataset.k] = isFinite(+v) ? +v : v; });
+  document.querySelectorAll('.t-val').forEach(i => { const v = i.value.trim(); if (v !== '') vals[i.dataset.k] = isFinite(+v) ? +roundUp(+v, tgtDec(i.dataset.k)) : v; });
+  const prev = targetsFor(ui.materialId).find(t => t.year === year)?.values?._basis;
+  if (tgtPick && tgtPick.material_id === ui.materialId && tgtPick.target_year === year && !tgtPick.viewOnly) {
+    const all = tgtTests();
+    vals._basis = { year: tgtPick.year, type: tgtPick.type, n: all.length - all.filter(t => tgtPick.excluded.has(t.id)).length,
+                    excluded: all.filter(t => tgtPick.excluded.has(t.id)).map(t => t.id) };
+  } else if (prev) vals._basis = prev;
   const { data, error } = await _db.from('agg_targets').upsert({ material_id: ui.materialId, year, values: vals, updated_by: currentUser.name, updated_at: new Date().toISOString() }, { onConflict: 'material_id,year' }).select();
   const msg = document.getElementById('t-msg');
   if (error) { msg.innerHTML = `<div class="msg-err">${esc(error.message)}</div>`; return; }
   db.targets = db.targets.filter(t => !(t.material_id === ui.materialId && t.year === year)).concat(data);
-  ui.tgtYear = String(year); saveUi(); renderView();
+  ui.tgtYear = String(year); saveUi(); tgtPick = null; renderView();
+  document.getElementById('t-msg').innerHTML = `<div class="msg-ok">${year} target saved.</div>`;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
