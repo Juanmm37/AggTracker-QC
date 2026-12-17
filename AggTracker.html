@@ -1517,6 +1517,45 @@ async function readImport(file) {
   if (!importData.materials || !importData.tests) { document.getElementById('imp-info').innerHTML = '<div class="msg-err">This file is not an AggTracker export.</div>'; importData = null; return; }
   document.getElementById('imp-info').innerHTML = importSummary();
 }
+// Update import (make_update.py): tests already imported that the newer spreadsheets changed — a relabelled sample type,
+// added sieve columns, or a corrected value. Each is updated in place, and only if nobody edited it in the app since the import.
+function sameResults(a, b) {
+  const ka = Object.keys(a || {}).sort(), kb = Object.keys(b || {}).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && Math.abs(+a[k] - +b[k]) < 1e-9);
+}
+async function applyReplaces(reps, say) {
+  const keys = [...new Set(reps.flatMap(r => r.row ? [r.old_key, r.row.import_key] : [r.old_key]))];
+  const have = new Map();
+  for (let i = 0; i < keys.length; i += 200) {
+    const { data, error } = await _db.from('agg_tests').select('id,import_key,results,extra').in('import_key', keys.slice(i, i + 200));
+    if (error) throw new Error(`agg_tests: ${error.message}`);
+    data.forEach(x => have.set(x.import_key, x));
+  }
+  const n = { updated: 0, edited: 0, missing: 0, dup: 0 };
+  const jobs = reps.map(r => async () => {
+    const cur = have.get(r.old_key);
+    if (!cur) { n.missing++; return; }                                  // not in the database: the normal insert below adds it
+    if (!sameResults(cur.results, r.old_results)) { n.edited++; return; } // changed in the app since import: leave it alone
+    if (!r.row || (r.row.import_key !== r.old_key && have.has(r.row.import_key))) {   // duplicate copy, or newer version already there: drop the old copy
+      const { error } = await _db.from('agg_tests').delete().eq('id', cur.id);
+      if (error) throw new Error(`agg_tests: ${error.message}`);
+      n.dup++; return;
+    }
+    const t = r.row;
+    const { error } = await _db.from('agg_tests').update({
+      import_key: t.import_key, sample_type: t.sample_type, date_sampled: t.date_sampled, results: t.results, am_pm: t.am_pm,
+      sample_location: t.sample_location, description: t.description, comments: t.comments,
+      extra: Object.assign({}, t.extra || {}, cur.extra || {}), source_file: t.source_file, source_sheet: t.source_sheet, source_row: t.source_row,
+      updated_by: currentUser.name, updated_at: new Date().toISOString() }).eq('id', cur.id);
+    if (error) throw new Error(`agg_tests: ${error.message}`);
+    n.updated++;
+  });
+  for (let i = 0; i < jobs.length; i += 10) {
+    await Promise.all(jobs.slice(i, i + 10).map(f => f()));
+    if (i % 100 === 0) say(`Updating changed tests… ${Math.min(i + 10, jobs.length)} of ${jobs.length}`);
+  }
+  say(`Changed tests: ${n.updated} updated, ${n.dup} duplicate copies removed, ${n.edited} left alone (edited in the app), ${n.missing} not in the database yet`);
+}
 async function runImport() {
   const log = document.getElementById('imp-log'); const btn = document.getElementById('imp-btn');
   btn.disabled = true;
@@ -1546,6 +1585,7 @@ async function runImport() {
     }
     say(`Mix designs: added to ${mixAdded} materials`);
     say(`Targets: ${await up('agg_targets', importData.targets.map(t => ({ ...t, updated_by: who })), 'material_id,year')} added`);
+    if (importData.replaces?.length) await applyReplaces(importData.replaces, say);
     say(`Tests: ${await up('agg_tests', importData.tests.map(t => ({ ...t, created_by: 'Excel import', status: 'approved' })), 'import_key')} added (the rest were already in the database)`);
     await loadFromSupabase();
     say('Done.');
