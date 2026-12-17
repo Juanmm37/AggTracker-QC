@@ -139,6 +139,9 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:#1f3864}
 .data-table td.l{text-align:left}
 .data-table tr:hover td{background:#f5f8ff}
 .data-table td.warn{background:#ffeb9c}
+.data-table tr.mixd td:not(.warn){background:#e3e3e3}
+.mixd-tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:8px;background:#1f3864;color:#fff;font-size:10px;font-weight:700;letter-spacing:.03em;vertical-align:middle}
+.mixd-key{display:inline-block;width:14px;height:12px;background:#e3e3e3;border:1px solid #c8c8c8;vertical-align:middle;margin-right:4px}
 .quick{display:flex;gap:6px;flex-wrap:wrap}
 .chk-row{display:flex;gap:14px;flex-wrap:wrap;padding:6px 0}
 .chk-row label{display:flex;gap:6px;align-items:center;font-size:13px;text-transform:none;font-weight:500;color:#1a1a2e;letter-spacing:0}
@@ -682,6 +685,9 @@ function renderData() {
     ${tests.length ? testsTable(m, tests, canApprove()) : '<div class="empty-state">No tests on this tab.</div>'}
   </div>`;
 }
+// Mix design samples: grey rows, like the spreadsheets. Imported rows are recognised by "Mix Design" in the comments;
+// new ones are flagged with the "Mix design sample" box (extra.mix_design), which also lets a wrong comment be overruled.
+function isMixDesign(t) { const f = t.extra?.mix_design; return f === true || (f !== false && /mix\s*design/i.test(t.comments || '')); }
 function testsTable(m, tests, editable) {
   if (!tests.length) return '<div class="muted">None in this date range.</div>';
   const has = f => tests.some(t => t[f]);
@@ -694,11 +700,13 @@ function testsTable(m, tests, editable) {
     const r = t.results || {};
     const bad = new Set(); let prev = null;   // flag % passing that goes UP on a smaller sieve (likely a typo)
     sieves.forEach(k => { const v = r[k]; if (typeof v === 'number') { if (prev !== null && v > prev + 1e-9) bad.add(k); prev = v; } });
-    return `<tr><td class="l">${fmtDate(t.date_sampled)}</td>${showType ? `<td class="l">${esc(t.sample_type)}</td>` : ''}${has('am_pm') ? `<td>${esc(t.am_pm)}</td>` : ''}${has('sample_location') ? `<td class="l">${esc(t.sample_location)}</td>` : ''}${has('description') ? `<td class="l">${esc(t.description)}</td>` : ''}
+    const md = isMixDesign(t);
+    return `<tr class="${md ? 'mixd' : ''}"><td class="l">${fmtDate(t.date_sampled)}${md ? '<span class="mixd-tag" title="Mix design sample">MIX DESIGN</span>' : ''}</td>${showType ? `<td class="l">${esc(t.sample_type)}</td>` : ''}${has('am_pm') ? `<td>${esc(t.am_pm)}</td>` : ''}${has('sample_location') ? `<td class="l">${esc(t.sample_location)}</td>` : ''}${has('description') ? `<td class="l">${esc(t.description)}</td>` : ''}
       ${sieves.map(k => `<td class="${bad.has(k) ? 'warn' : ''}" ${bad.has(k) ? 'title="Higher than the larger sieve above it — check entry"' : ''}>${r[k] ?? ''}</td>`).join('')}${props.map(k => `<td>${r[k] ?? ''}</td>`).join('')}
       <td class="l" style="white-space:normal;min-width:140px">${esc(t.comments)}</td>${editable ? `<td><button class="btn btn-sm" onclick="openTestModal('${t.id}')">Edit</button></td>` : ''}</tr>`;
   }).join('');
-  return `<div class="data-wrap"><table class="data-table">${head}${body}</table></div>`;
+  const legend = tests.some(isMixDesign) ? `<div class="muted" style="margin:4px 0 6px"><span class="mixd-key"></span>Grey rows are the samples used for mix designs.</div>` : '';
+  return `${legend}<div class="data-wrap"><table class="data-table">${head}${body}</table></div>`;
 }
 
 // ── New / edit test modal ──────────────────────────────────────────────────────
@@ -724,6 +732,7 @@ function openTestModal(id) {
     <div class="section-title" style="margin-top:8px">% Passing and properties</div>
     <div class="vals-grid">${keys.map(k => `<div class="form-group"><label>${esc(keyLabel(m, k))}</label><input type="number" step="any" class="f-val" data-k="${k}" value="${r[k] ?? ''}"></div>`).join('')}</div>
     <div class="form-group" style="margin-top:10px"><label>Comments</label><input id="f-com" value="${esc(editing.comments || '')}"></div>
+    <label style="display:block;margin-top:8px;font-weight:600"><input type="checkbox" id="f-mix" ${isMixDesign(editing) ? 'checked' : ''}> Mix design sample (shown as a grey row)</label>
     ${t?.source_file ? `<div class="muted" style="margin-top:8px">Imported from ${esc(t.source_file)} › ${esc(t.source_sheet)} (row ${t.source_row})</div>` : ''}
     <div id="f-msg"></div>
     <div class="row" style="margin-top:14px">
@@ -748,6 +757,7 @@ async function saveTest() {
     material_id: m.id, sample_type: g('f-type'), date_sampled: g('f-date'), am_pm: g('f-ampm') || null,
     sample_location: g('f-loc') || null, description: g('f-desc') || null, comments: g('f-com') || null,
     results: res, updated_by: currentUser.name, updated_at: new Date().toISOString(),
+    extra: Object.assign({}, editing.extra || {}, { mix_design: document.getElementById('f-mix').checked }),
   };
   let out;
   if (editing.id) out = await _db.from('agg_tests').update(row).eq('id', editing.id).select();
@@ -799,14 +809,14 @@ function wsNew(m) {
   const counts = typesFor(m.id);
   const common = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
   return { id: null, status: null, approval: null, material_id: m.id, method: wsDefaultMethod(m), sample_type: common || 'Production', date_sampled: todayIso(),
-           sample_location: '', sampled_by: '', comments: '', wet: '', dry: '', ext_before: '', ext_after: '', wash_dry: '', wash_after: '', pan: '', ret: {}, props: {} };
+           sample_location: '', sampled_by: '', comments: '', mix_design: false, wet: '', dry: '', ext_before: '', ext_after: '', wash_dry: '', wash_after: '', pan: '', ret: {}, props: {} };
 }
 function wsFromTest(t) {
   const w = t.extra?.worksheet || {};
   const p = {}; WS_INPUT_PROPS.forEach(k => { if (t.results?.[k] !== undefined) p[k] = t.results[k]; });
   return Object.assign(wsNew(matById(t.material_id)), w, { id: t.id, status: t.status || 'approved', approval: t.extra?.approval || null,
     material_id: t.material_id, sample_type: t.sample_type, date_sampled: t.date_sampled,
-    sample_location: t.sample_location || '', comments: t.comments || '', props: p, ret: { ...(w.ret || {}) } });
+    sample_location: t.sample_location || '', comments: t.comments || '', mix_design: isMixDesign(t), props: p, ret: { ...(w.ret || {}) } });
 }
 function wsEnsure() {
   const m = ensureMaterial(); if (!m) return null;
@@ -919,7 +929,7 @@ function wsTargetFor(m, iso) {
 function wsRead() {   // copy every input into ws
   const v = id => document.getElementById(id)?.value ?? '';
   if (!document.getElementById('ws-root')) return;
-  Object.assign(ws, { sample_type: v('ws-type'), date_sampled: v('ws-date'), sample_location: v('ws-loc'), sampled_by: v('ws-by'), comments: v('ws-com'),
+  Object.assign(ws, { sample_type: v('ws-type'), date_sampled: v('ws-date'), sample_location: v('ws-loc'), sampled_by: v('ws-by'), comments: v('ws-com'), mix_design: !!document.getElementById('ws-mix')?.checked,
     wet: v('ws-wet'), dry: v('ws-dry'), ext_before: v('ws-eb'), ext_after: v('ws-ea'), wash_dry: v('ws-wd'), wash_after: v('ws-wa'), pan: v('ws-pan') });
   ws.ret = {}; document.querySelectorAll('.ws-ret').forEach(i => { if (i.value !== '') ws.ret[i.dataset.k] = i.value; });
   ws.props = {}; document.querySelectorAll('.ws-prop').forEach(i => { if (i.value !== '') ws.props[i.dataset.k] = i.value; });
@@ -1059,6 +1069,7 @@ function renderWorksheet() {
     </div>
     <div id="ws-chart" style="margin-top:14px;max-width:760px"></div>
     <div class="form-group" style="margin-top:10px"><label>Comments</label><input id="ws-com" value="${val(w.comments)}" oninput="wsInput()" ${ro}></div>
+    <label style="display:block;margin-top:8px;font-weight:600"><input type="checkbox" id="ws-mix" ${w.mix_design ? 'checked' : ''} onchange="wsInput()" ${ro}> Mix design sample (e.g. the December samples for next year's mix designs)</label>
     <div id="ws-msg"></div>
     ${buttons ? `<div class="row no-print" style="margin-top:14px">${buttons}</div>` : ''}
   </div>
@@ -1114,7 +1125,7 @@ async function wsSave(mode) {   // mode: 'pending' (send / keep for approval), '
     status = 'approved'; approval = Object.assign(approval, { changed_by: currentUser.name, changed_at: now });
   }
   const row = { material_id: m.id, sample_type: ws.sample_type, date_sampled: ws.date_sampled, sample_location: ws.sample_location.trim(),
-                comments: ws.comments.trim() || null, results: res, status, extra: Object.assign({}, prev?.extra || {}, { worksheet, approval }),
+                comments: ws.comments.trim() || null, results: res, status, extra: Object.assign({}, prev?.extra || {}, { worksheet, approval, mix_design: !!ws.mix_design }),
                 updated_by: currentUser.name, updated_at: now };
   const out = ws.id ? await _db.from('agg_tests').update(row).eq('id', ws.id).select()
                     : await _db.from('agg_tests').insert({ ...row, created_by: currentUser.name }).select();
