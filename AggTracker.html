@@ -181,6 +181,16 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:#1f3864}
 .data-table tr.click td{cursor:pointer}
 .modal-wide{width:min(1100px,100%)}
 .dv{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:700;white-space:nowrap;margin:1px 0}
+.data-table td.kr{white-space:normal;min-width:220px;max-width:340px}
+.dv-more{background:#e3e7ef;color:#1f3864}
+.ws-tbl td.entered{background:#e8f0fe;font-weight:600}
+.entered-in input{background:#e8f0fe !important;color:#1a1a2e;font-weight:600}
+.entered-key{display:inline-block;width:14px;height:12px;background:#e8f0fe;border:1px solid #b8cdf5;vertical-align:middle;margin-right:4px}
+ul.since{margin:0 0 10px 18px;padding:0;font-size:13px;line-height:1.7}
+.data-table th.hist-flag{background:#9c0006}.data-table th.hist-drift{background:#b86a00}
+.data-table tr.hist-tgt td{background:#f0f3f8;color:#555;font-style:italic}
+.data-table tr.hist-cur td{font-weight:800}
+.data-table tr.hist-cur td:first-child{box-shadow:inset 4px 0 0 #1f3864}
 .dv-ok{background:#c6efce;color:#1a6b1a}.dv-watch{background:#ffeb9c;color:#7d5a00}.dv-off{background:#ffc7ce;color:#9c0006}.dv-drift{background:#fde2b8;color:#8a4b00}
 .ws-tbl td.dv-cell-watch,.ws-out .box.dv-cell-watch{background:#ffeb9c;color:#7d5a00}
 .ws-tbl td.dv-cell-off,.ws-out .box.dv-cell-off{background:#ffc7ce;color:#9c0006}
@@ -773,12 +783,14 @@ function devChips(t, max) {   // short "what's off" for the dashboard
   c.drift.filter(d => !c.rows.find(x => x.k === d.k && x.level === 'off'))
     .forEach(d => chips.push(`<span class="dv dv-drift" title="Last 3 tests all ${d.dir} by half the limit or more">${d.dir === 'high' ? '↗' : '↘'} ${devKeyLbl(m, d.k)} drifting ${d.dir}</span>`));
   if (!chips.length) return `<span class="dv dv-ok">On target</span>`;
-  return chips.slice(0, max || 4).join(' ') + (chips.length > (max || 4) ? ` <span class="muted">+${chips.length - (max || 4)} more</span>` : '');
+  return chips.slice(0, max || 4).join(' ') + (chips.length > (max || 4) ? ` <span class="dv dv-more" title="Open the test to see all">+${chips.length - (max || 4)}</span>` : '');
 }
 
 // ── Test summary (read-only, laid out like Lab Entry; Edit opens the right editor) ──
-function openSummary(id) {
+let sumHist = null;   // { id, n } while the dashboard trend table is open
+function openSummary(id, trend) {   // trend: opened from the dashboard → offer the "since when" history
   const t = db.tests.find(x => x.id === id); if (!t) return;
+  if (!trend || sumHist?.id !== id) sumHist = null;
   const m = matById(t.material_id); if (!m) return;
   const w = t.extra?.worksheet ? wsFromTest(t) : null;
   const comp = w ? wsCompute(m, w) : null;
@@ -794,7 +806,9 @@ function openSummary(id) {
   const stone = w?.method === 'stone';
   const rows = keys.map(k => {
     const x = dv[k], row = comp?.rows?.[k] || {};
-    const massCell = w ? `<td class="calc">${k === '0.075' && stone ? '<span class="muted2" style="font-size:10px">WASH</span>' : stone ? fx(row.cum, 1) : esc(w.ret[k] ?? '')}</td>` : '';
+    const wash = k === '0.075' && stone;
+    const massCell = !w ? '' : wash ? `<td colspan="2" class="muted2" style="font-size:10px">LOSS BY WASHING (LS-601)</td>`
+      : `<td class="calc entered">${esc(w.ret[k] ?? '')}</td><td class="calc">${stone ? fx(row.cum, 1) : fx(row.pctRet, 1)}</td>`;
     return `<tr><td class="k">${sieveLabel(k)}</td>${massCell}<td class="calc pass ${x && x.level !== 'ok' ? 'dv-cell-' + x.level : ''}">${r[k] ?? ''}</td>
       <td class="muted2">${tg && typeof tg.values?.[k] === 'number' ? roundUp(tg.values[k], tgtDec(k)) : ''}</td>
       <td class="${x ? 'dv-cell-' + x.level : ''}">${x ? devSigned(k, x.dev) : ''}</td><td class="muted2">${x ? '±' + x.lim : ''}</td><td class="muted2">${esc(rc[k]?.spec || '')}</td></tr>`;
@@ -819,9 +833,10 @@ function openSummary(id) {
   document.getElementById('modal-root').innerHTML = `<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal modal-wide" id="sum-root">
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
       <div class="section-title" style="margin:0">Test summary — ${esc(m.name)} ${statusBadge(t)}${isMixDesign(t) ? '<span class="mixd-tag">MIX DESIGN</span>' : ''}</div>
-      <button class="btn btn-sm" onclick="closeModal()">Close ✕</button>
+      <div class="row">${edit.replace('class="btn btn-primary"', 'class="btn btn-sm btn-primary"')}${trend ? `<button class="btn btn-sm" onclick="sumTrend('${t.id}')">${sumHist ? 'Hide' : 'Show'} trend</button>` : ''}<button class="btn btn-sm" onclick="closeModal()">Close ✕</button></div>
     </div>
     ${verdict}
+    ${trend && sumHist ? sumHistory(t, m) : ''}
     <div class="ws-head">
       ${f('Material type', m.name)}${f('Supplier', m.supplier)}${f('Source', m.source)}
       ${f('Date sampled', fmtDate(t.date_sampled))}${f('Sample location', t.sample_location)}${f('Sample type', t.sample_type)}
@@ -831,10 +846,10 @@ function openSummary(id) {
       ${f('Method', w ? { stone: 'Stone — separate wash portion (LS-601)', wash: 'Washed, then sieved (LS-602)', rap: 'RAP — extraction, then sieved' }[w.method] : '')}
     </div>
     <div class="ws-body">
-      <div class="ws-mass">${masses.map(([l, v]) => f(l, v)).join('')}${props.map(k => f(esc(PROP_LABELS[k] || k), r[k])).join('')}
-        ${!masses.length && !props.length ? '<div class="muted">Imported from the spreadsheets: only the % passing was recorded.</div>' : ''}</div>
+      <div class="ws-mass ${w ? 'entered-in' : ''}">${masses.map(([l, v]) => f(l, v)).join('')}${props.map(k => f(esc(PROP_LABELS[k] || k), r[k])).join('')}
+        ${w ? '<div class="muted"><span class="entered-key"></span>Blue = typed in by the technician. Compare with the paper worksheet.</div>' : '<div class="muted">Imported from the spreadsheets: only the % passing was recorded, no masses.</div>'}</div>
       <div>
-        <table class="ws-tbl"><thead><tr><th>Sieve size</th>${w ? `<th>${stone ? 'Cumulative mass retained (g)' : 'Cumulative mass retained (g)'}</th>` : ''}<th>% Passing</th><th>${tg ? tg.year + ' Target' : 'Target'}</th><th>Diff.</th><th>Limit</th><th>Specification</th></tr></thead><tbody>${rows}</tbody></table>
+        <table class="ws-tbl"><thead><tr><th>Sieve size</th>${w ? (stone ? '<th>Individual mass retained (g)</th><th>Cumulative mass retained (g)</th>' : '<th>Cumulative mass retained (g)</th><th>% Retained</th>') : ''}<th>% Passing</th><th>${tg ? tg.year + ' Target' : 'Target'}</th><th>Diff.</th><th>Limit</th><th>Specification</th></tr></thead><tbody>${rows}</tbody></table>
         ${boxes.length ? `<div class="ws-out">${boxes.map(([l, v, d]) => `<div class="box ${l.startsWith('FM') && dv.fm && dv.fm.level !== 'ok' ? 'dv-cell-' + dv.fm.level : ''}"><span>${esc(l)}</span><b>${roundUp(v, d)}</b></div>`).join('')}</div>` : ''}
       </div>
     </div>
@@ -844,6 +859,50 @@ function openSummary(id) {
     ${t.source_file ? `<div class="muted" style="margin-top:8px">Imported from ${esc(t.source_file)} › ${esc(t.source_sheet)} (row ${t.source_row})</div>` : ''}
     <div class="row" style="margin-top:14px">${edit}<button class="btn" onclick="closeModal()">Close</button></div>
   </div></div>`;
+}
+// Dashboard only: the latest tests of the same material and sample type up to this one, coloured against their
+// targets, and for every sieve that is off now, since when it has been off.
+function sumTrend(id) { sumHist = sumHist ? null : { id, n: 15 }; openSummary(id, true); if (sumHist) document.getElementById('sum-hist')?.scrollIntoView({ block: 'nearest' }); }
+function sumMore(id) { sumHist.n += 15; openSummary(id, true); document.getElementById('sum-hist')?.scrollIntoView({ block: 'nearest' }); }
+function sumHistory(t, m) {
+  const all = db.tests.filter(x => x.material_id === t.material_id && x.sample_type === t.sample_type && (isApproved(x) || x.id === t.id) && x.date_sampled <= t.date_sampled)
+    .sort((a, b) => (b.id === t.id) - (a.id === t.id) || ((b.date_sampled + (b.updated_at || '')) > (a.date_sampled + (a.updated_at || '')) ? 1 : -1));   // this test first
+  const list = all.slice(0, sumHist.n).map(x => ({ x, d: devRows(m, x) }));
+  const lv = (e, k) => e.d?.rows.find(r => r.k === k);
+  const keys = limitKeys(m).filter(k => list.some(e => typeof e.x.results?.[k] === 'number')).filter(k => !list.every(e => e.x.results?.[k] >= 99.95));   // drop sieves that are always 100
+  const cur = list[0]?.d, tg = checkTarget(m, t.date_sampled);
+  // since when: walk back from this test while the sieve stays outside the green
+  const since = (cur?.rows || []).filter(r => r.level !== 'ok').map(r => {
+    let n = 0; while (n < list.length && lv(list[n], r.k) && lv(list[n], r.k).level !== 'ok') n++;
+    const last = list[n - 1].x, okNext = list[n] && lv(list[n], r.k) ? list[n].x : null;
+    const dir = r.dev > 0 ? 'high' : 'low';
+    return `<li><b>${devKeyLbl(m, r.k)}</b> is ${r.level === 'off' ? '<span class="dv dv-off">over the limit</span>' : '<span class="dv dv-watch">close to the limit</span>'} (${dir}). ${n === 1 ? 'First time: the test before was within range.'
+      : `Outside the green for the last <b>${n} tests</b>, since <b>${fmtDate(last.date_sampled)}</b>.${okNext ? ` Last good test: ${fmtDate(okNext.date_sampled)}.` : n >= list.length ? ' (That is as far back as the table goes: show more.)' : ''}`}</li>`;
+  });
+  // drifting (not over the limit yet): how long it has leaned that way by half the limit or more
+  (devCheck(t)?.drift || []).filter(d => !(cur?.rows || []).some(r => r.k === d.k && r.level !== 'ok')).forEach(d => {
+    const sgn = d.dir === 'high' ? 1 : -1;
+    let n = 0; while (n < list.length && lv(list[n], d.k) && sgn * lv(list[n], d.k).dev >= lv(list[n], d.k).lim / 2 - 1e-9) n++;
+    since.push(`<li><b>${devKeyLbl(m, d.k)}</b> is <span class="dv dv-drift">${d.dir === 'high' ? '↗' : '↘'} drifting ${d.dir}</span>: still inside the limit, but ${d.dir} by half the limit or more for the last <b>${n} tests</b>, since <b>${fmtDate(list[n - 1].x.date_sampled)}</b>.</li>`);
+  });
+  const drifting = new Set((devCheck(t)?.drift || []).map(d => d.k));
+  const cell = (e, k) => {
+    const v = e.x.results?.[k], r = lv(e, k);
+    if (typeof v !== 'number') return '<td></td>';
+    return `<td class="${r && r.level !== 'ok' ? 'dv-cell-' + r.level : ''}" ${r ? `title="Target ${roundUp(r.tv, limitDec(k))}, ${devSigned(k, r.dev)}"` : ''}>${k === 'fm' ? roundUp(v, 2) : v}</td>`;
+  };
+  const flagged = new Set((cur?.rows || []).filter(r => r.level !== 'ok').map(r => r.k));
+  return `<div class="card" id="sum-hist" style="margin:0 0 14px;background:#fafbfd">
+    <div class="section-title">Trend — latest ${esc(t.sample_type)} tests of ${esc(m.name)}, up to this one</div>
+    ${since.length ? `<ul class="since">${since.join('')}</ul>` : '<div class="muted" style="margin-bottom:8px">Nothing is outside the green on this test.</div>'}
+    <div class="data-wrap"><table class="data-table ws-tbl"><tr><th>Date sampled</th>${keys.map(k => `<th class="${flagged.has(k) ? 'hist-flag' : drifting.has(k) ? 'hist-drift' : ''}">${esc(devKeyLbl(m, k))}</th>`).join('')}<th>Status</th></tr>
+      ${tg ? `<tr class="hist-tgt"><td class="l">${tg.year} target</td>${keys.map(k => `<td>${typeof tg.values?.[k] === 'number' ? roundUp(tg.values[k], tgtDec(k)) : ''}</td>`).join('')}<td></td></tr>
+      <tr class="hist-tgt"><td class="l">Limit ±</td>${keys.map(k => `<td>${limitFor(m, k) ?? ''}</td>`).join('')}<td></td></tr>` : ''}
+      ${list.map(e => `<tr class="click ${e.x.id === t.id ? 'hist-cur' : ''}" onclick="openSummary('${e.x.id}', true)" title="Open this test"><td class="l">${fmtDate(e.x.date_sampled)}${isMixDesign(e.x) ? '<span class="mixd-tag">MIX DESIGN</span>' : ''}</td>${keys.map(k => cell(e, k)).join('')}<td>${e.d ? '' : '<span class="muted">no target</span>'}</td></tr>`).join('')}
+    </table></div>
+    ${all.length > list.length ? `<button class="btn btn-sm" style="margin-top:8px" onclick="sumMore('${t.id}')">Show 15 more</button>` : ''}
+    <div class="muted" style="margin-top:6px">Each test is coloured against the target for its own year. Click a date to open that test.</div>
+  </div>`;
 }
 
 // ── New / edit test modal ──────────────────────────────────────────────────────
@@ -1304,25 +1363,12 @@ function dashFilter() { ui.dashSup = document.getElementById('dash-sup').value; 
 // With no target for that year it falls back to the 4.75 and 0.075 values.
 function keyResults(t) {
   const r = t.results || {};
-  const chips = devChips(t);
+  const chips = devChips(t, 3);
   const parts = [];
   if (!chips) ['4.75', '0.075'].forEach(k => { if (typeof r[k] === 'number') parts.push(`${sieveLabel(k)}: ${roundUp(r[k], 1)}`); });
   if (typeof r.ac === 'number') parts.push(`AC ${roundUp(r.ac, 2)}`);
   if (typeof r.moisture === 'number') parts.push(`Moist. ${roundUp(r.moisture, 1)}`);
   return (chips || '<span class="muted">No target</span>') + (parts.length ? ` <span class="muted">${parts.join(' · ')}</span>` : '');
-}
-// latest approved test of each active material and sample type (last 12 months) that is off or drifting
-function watchList(inSup) {
-  const since = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
-  const last = new Map();
-  db.tests.forEach(t => {
-    if (!isApproved(t) || t.date_sampled < since || !inSup(t)) return;
-    const m = matById(t.material_id); if (!m || m.active === false) return;
-    const k = t.material_id + '|' + t.sample_type, cur = last.get(k);
-    if (!cur || (t.date_sampled + (t.updated_at || '')) > (cur.date_sampled + (cur.updated_at || ''))) last.set(k, t);
-  });
-  return [...last.values()].map(t => ({ t, c: devCheck(t) })).filter(x => x.c && x.c.level !== 'ok')
-    .sort((a, b) => (b.c.level === 'off') - (a.c.level === 'off') || (b.t.date_sampled > a.t.date_sampled ? 1 : -1));
 }
 function renderDashboard() {
   if (!db.materials.length) return emptyState();
@@ -1337,13 +1383,11 @@ function renderDashboard() {
   const latest = db.tests.filter(t => inSup(t))
     .sort((a, b) => (b.date_sampled + (b.updated_at || '')) > (a.date_sampled + (a.updated_at || '')) ? 1 : -1).slice(0, 40);
   const matCell = t => { const m = matById(t.material_id); return m ? `<b>${esc(m.name)}</b><br><span class="muted">${esc(m.supplier)} · ${esc(m.source)}</span>` : esc(t.material_id); };
-  const open = t => `openSummary('${t.id}')`;
-  const watch = watchList(inSup);
+  const open = t => `openSummary('${t.id}', true)`;
   return `<div class="dash-tiles">
       <div class="dash-tile warn"><span>Needs approval</span><b>${pending.length}</b></div>
       <div class="dash-tile bad"><span>Returned to technician</span><b>${returned.length}</b></div>
       <div class="dash-tile ok"><span>Approved last 7 days</span><b>${approvedWeek.length}</b></div>
-      <div class="dash-tile ${watch.some(x => x.c.level === 'off') ? 'bad' : watch.length ? 'warn' : 'ok'}"><span>Materials to watch</span><b>${watch.length}</b></div>
     </div>
     <div class="card">
       <div class="mat-bar">
@@ -1352,21 +1396,15 @@ function renderDashboard() {
       </div>
       <div class="section-title">Needs approval</div>
       ${pending.length ? `<table class="data-table"><thead><tr><th>Sent</th><th>Date sampled</th><th class="l">Material</th><th>Sample type</th><th>Location</th><th>Tested by</th><th class="l">Key results</th><th></th></tr></thead><tbody>
-        ${pending.map(t => `<tr class="click" onclick="${open(t)}"><td>${fmtDateTime(t.extra?.approval?.submitted_at)}</td><td>${fmtDate(t.date_sampled)}</td><td class="l">${matCell(t)}</td><td>${esc(t.sample_type)}</td><td>${esc(t.sample_location || '')}</td><td>${esc(t.extra?.worksheet?.tested_by || '')}</td><td class="l">${keyResults(t)}</td>
+        ${pending.map(t => `<tr class="click" onclick="${open(t)}"><td>${fmtDateTime(t.extra?.approval?.submitted_at)}</td><td>${fmtDate(t.date_sampled)}</td><td class="l">${matCell(t)}</td><td>${esc(t.sample_type)}</td><td>${esc(t.sample_location || '')}</td><td>${esc(t.extra?.worksheet?.tested_by || '')}</td><td class="l kr">${keyResults(t)}</td>
           <td>${canApprove() ? `<button class="btn btn-sm btn-primary" onclick="event.stopPropagation();wsOpen('${t.id}')">Review</button>` : statusBadge(t)}</td></tr>`).join('')}
       </tbody></table>` : '<div class="empty-state">Nothing waiting for approval.</div>'}
     </div>
     <div class="card">
-      <div class="section-title">Materials to watch</div>
-      <div class="muted" style="margin-bottom:8px">Latest approved test of each material and sample type (last 12 months) compared with its target (the mix design). <span class="dv dv-off">Red</span> = over the limit · <span class="dv dv-watch">yellow</span> = close to the limit · <span class="dv dv-drift">↗ drifting</span> = the last 3 tests all lean the same way. Limits are set per material on the Targets tab.</div>
-      ${watch.length ? `<table class="data-table"><thead><tr><th>Date sampled</th><th class="l">Material</th><th>Sample type</th><th class="l">What's off</th></tr></thead><tbody>
-        ${watch.map(({ t }) => `<tr class="click" onclick="${open(t)}"><td>${fmtDate(t.date_sampled)}</td><td class="l">${matCell(t)}</td><td>${esc(t.sample_type)}</td><td class="l">${devChips(t, 6)}</td></tr>`).join('')}
-      </tbody></table>` : '<div class="empty-state">Everything recent is within the limits.</div>'}
-    </div>
-    <div class="card">
       <div class="section-title">Latest results</div>
+      <div class="muted" style="margin-bottom:8px">Key results compare each test with its target (the mix design): <span class="dv dv-ok">On target</span> · <span class="dv dv-watch">yellow</span> = close to the limit · <span class="dv dv-off">red</span> = over the limit · <span class="dv dv-drift">↗ drifting</span> = the last 3 tests all lean the same way. <span class="dv dv-more">+2</span> = more sieves off: open the test. Limits are set per material on the Targets tab.</div>
       ${latest.length ? `<table class="data-table"><thead><tr><th>Date sampled</th><th class="l">Material</th><th>Sample type</th><th>Location</th><th class="l">Key results</th><th>Status</th><th>By</th></tr></thead><tbody>
-        ${latest.map(t => `<tr class="click" onclick="${open(t)}"><td>${fmtDate(t.date_sampled)}</td><td class="l">${matCell(t)}</td><td>${esc(t.sample_type)}</td><td>${esc(t.sample_location || '')}</td><td class="l">${keyResults(t)}</td><td>${statusBadge(t)}</td>
+        ${latest.map(t => `<tr class="click" onclick="${open(t)}"><td>${fmtDate(t.date_sampled)}</td><td class="l">${matCell(t)}</td><td>${esc(t.sample_type)}</td><td>${esc(t.sample_location || '')}</td><td class="l kr">${keyResults(t)}</td><td>${statusBadge(t)}</td>
           <td>${esc(t.extra?.approval?.approved_by || t.extra?.worksheet?.tested_by || t.created_by || '')}</td></tr>`).join('')}
       </tbody></table>` : '<div class="empty-state">No results yet.</div>'}
     </div>`;
