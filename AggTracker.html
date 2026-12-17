@@ -709,6 +709,132 @@ function testsTable(m, tests, editable) {
   return `${legend}<div class="data-wrap"><table class="data-table">${head}${body}</table></div>`;
 }
 
+// ── Drift limits: how far a test may sit from the target (the target = the latest mix design, i.e. the JMF) ──
+// Default bands (Mark can change them per material on the Targets tab; saved in agg_materials.report_cfg.limits):
+//   sieves 4.75 mm and up ±6 · 2.36–0.600 ±5 · 0.300–0.150 ±4 · 0.075 ±1.5 · FM ±0.20 (CSA A23.1 rule for sand)
+// "Watch" starts at 2/3 of the limit. "Drifting" = the last 3 tests of the same material and sample type all sit
+// on the same side of the target by at least half the limit, even if none is over the limit yet.
+function limitDefault(k) {
+  if (k === 'fm') return 0.2;
+  if (k === '0.075') return 1.5;
+  const s = +k; if (isNaN(s)) return null;
+  return s >= 4.75 ? 6 : s >= 0.6 ? 5 : 4;
+}
+function limitFor(m, k) { const v = m?.report_cfg?.limits?.[k]; return typeof v === 'number' && v > 0 ? v : limitDefault(k); }
+function limitDec(k) { return k === 'fm' || k === '0.075' ? 2 : 1; }
+function limitKeys(m) { return [...(m.sieves || []), ...((m.props || []).includes('fm') ? ['fm'] : [])]; }
+function devRows(m, t) {   // one row per sieve: value, target, difference, limit, level
+  const tg = wsTargetFor(m, t.date_sampled); if (!tg) return null;
+  const r = t.results || {}, rows = [];
+  limitKeys(m).forEach(k => {
+    const v = r[k], tv = tg.values?.[k], lim = limitFor(m, k);
+    if (typeof v !== 'number' || typeof tv !== 'number' || !lim) return;
+    const d = limitDec(k), size = +roundUp(Math.abs(v - tv), d), dev = v >= tv ? size : -size;
+    const watch = +roundUp(lim * 2 / 3, d);
+    rows.push({ k, v, tv, dev, lim, watch, level: size > lim + 1e-9 ? 'off' : size > watch + 1e-9 ? 'watch' : 'ok' });
+  });
+  return { year: tg.year, rows };
+}
+function devCheck(t) {   // { year, rows, drift: [{k, dir, n}], level: 'ok' | 'watch' | 'off' } or null when there is no target
+  const m = matById(t.material_id); if (!m) return null;
+  const cur = devRows(m, t); if (!cur) return null;
+  const prev = db.tests.filter(x => x.id !== t.id && x.material_id === t.material_id && x.sample_type === t.sample_type && isApproved(x) && x.date_sampled <= t.date_sampled)
+    .sort((a, b) => (b.date_sampled + (b.updated_at || '')) > (a.date_sampled + (a.updated_at || '')) ? 1 : -1).slice(0, 2).map(x => devRows(m, x));
+  const drift = [];
+  if (prev.length === 2 && prev.every(Boolean)) cur.rows.forEach(row => {
+    const devs = [row, ...prev.map(p => p.rows.find(x => x.k === row.k))];
+    if (devs.some(x => !x)) return;
+    const half = row.lim / 2;
+    if (devs.every(x => x.dev >= half - 1e-9)) drift.push({ k: row.k, dir: 'high' });
+    else if (devs.every(x => x.dev <= -half + 1e-9)) drift.push({ k: row.k, dir: 'low' });
+  });
+  const level = cur.rows.some(x => x.level === 'off') ? 'off' : (cur.rows.some(x => x.level === 'watch') || drift.length) ? 'watch' : 'ok';
+  return Object.assign(cur, { drift, level });
+}
+function devKeyLbl(m, k) { return k === 'fm' ? 'FM' : sieveLabel(k); }
+function devSigned(k, v) { return (v > 0 ? '+' : v < 0 ? '−' : '±') + roundUp(Math.abs(v), limitDec(k)); }
+function devChips(t, max) {   // short "what's off" for the dashboard
+  const m = matById(t.material_id), c = devCheck(t);
+  if (!c) return null;
+  const chips = [];
+  c.rows.filter(x => x.level !== 'ok').sort((a, b) => (b.level === 'off') - (a.level === 'off') || Math.abs(b.dev) / b.lim - Math.abs(a.dev) / a.lim)
+    .forEach(x => chips.push(`<span class="dv dv-${x.level}" title="Target ${roundUp(x.tv, limitDec(x.k))}, limit ±${x.lim}">${devKeyLbl(m, x.k)}: ${roundUp(x.v, limitDec(x.k))} (${devSigned(x.k, x.dev)})</span>`));
+  c.drift.filter(d => !c.rows.find(x => x.k === d.k && x.level === 'off'))
+    .forEach(d => chips.push(`<span class="dv dv-drift" title="Last 3 tests all ${d.dir} by half the limit or more">${d.dir === 'high' ? '↗' : '↘'} ${devKeyLbl(m, d.k)} drifting ${d.dir}</span>`));
+  if (!chips.length) return `<span class="dv dv-ok">On target</span>`;
+  return chips.slice(0, max || 4).join(' ') + (chips.length > (max || 4) ? ` <span class="muted">+${chips.length - (max || 4)} more</span>` : '');
+}
+
+// ── Test summary (read-only, laid out like Lab Entry; Edit opens the right editor) ──
+function openSummary(id) {
+  const t = db.tests.find(x => x.id === id); if (!t) return;
+  const m = matById(t.material_id); if (!m) return;
+  const w = t.extra?.worksheet ? wsFromTest(t) : null;
+  const comp = w ? wsCompute(m, w) : null;
+  const c = devCheck(t);
+  const dv = {}; (c?.rows || []).forEach(x => dv[x.k] = x);
+  const tg = wsTargetFor(m, t.date_sampled);
+  const rc = {}; (reportCfg(m, t.sample_type)?.rows || []).forEach(x => rc[x.key] = x);
+  const r = t.results || {};
+  const keys = (w ? wsKeys(m, w.method) : (m.sieves || []).slice().sort((a, b) => b - a)).filter(k => typeof r[k] === 'number' || (w && w.ret[k] !== undefined));
+  const a = t.extra?.approval || {};
+  const f = (lbl, v) => v === null || v === undefined || v === '' ? '' : `<div class="form-group"><label>${lbl}</label><input value="${esc(v)}" disabled></div>`;
+  const fx = (v, d) => v === null || v === undefined ? '' : roundUp(v, d);
+  const stone = w?.method === 'stone';
+  const rows = keys.map(k => {
+    const x = dv[k], row = comp?.rows?.[k] || {};
+    const massCell = w ? `<td class="calc">${k === '0.075' && stone ? '<span class="muted2" style="font-size:10px">WASH</span>' : stone ? fx(row.cum, 1) : esc(w.ret[k] ?? '')}</td>` : '';
+    return `<tr><td class="k">${sieveLabel(k)}</td>${massCell}<td class="calc pass ${x && x.level !== 'ok' ? 'dv-cell-' + x.level : ''}">${r[k] ?? ''}</td>
+      <td class="muted2">${tg && typeof tg.values?.[k] === 'number' ? roundUp(tg.values[k], tgtDec(k)) : ''}</td>
+      <td class="${x ? 'dv-cell-' + x.level : ''}">${x ? devSigned(k, x.dev) : ''}</td><td class="muted2">${x ? '±' + x.lim : ''}</td><td class="muted2">${esc(rc[k]?.spec || '')}</td></tr>`;
+  }).join('');
+  const props = [...propsOf(m), 'qty'].filter(k => typeof r[k] === 'number');
+  const masses = w ? [['Mass with moisture (g)', w.wet], [w.method === 'wash' ? 'Dry mass before washing (g)' : 'Dry mass (g)', w.dry],
+    ...(w.method === 'rap' ? [['Mass before extraction (g)', w.ext_before], ['Mass after extraction (g)', w.ext_after]] : []),
+    ...(stone ? [['Dry mass — wash pass (g)', w.wash_dry]] : []), ['Dry mass after washing (g)', w.wash_after], ['Pan (g)', w.pan]] : [];
+  const boxes = [['% Moisture', comp ? comp.moisture : r.moisture, 1], ['% AC', comp ? comp.ac : r.ac, 2],
+    ...(comp ? [[stone ? 'Loss by washing %' : '% Washed out', comp.washLoss, 1], ['% Loss (< 0.3)', comp.sieveLoss, 2]] : []), ['FM', comp?.fm ?? r.fm, 2]]
+    .filter(b => b[1] !== null && b[1] !== undefined);
+  const specs = {}; keys.forEach(k => { const sp = parseSpec(rc[k]?.spec); if (sp) specs[k] = sp; });
+  const means = {}; keys.forEach(k => { if (typeof r[k] === 'number') means[k] = r[k]; });
+  const tv = {}, band = {};
+  if (tg) Object.keys(tg.values || {}).forEach(k => { if (typeof tg.values[k] === 'number' && !isNaN(+k)) { tv[k] = tg.values[k]; const l = limitFor(m, k); if (l) band[k] = { min: Math.max(0, tv[k] - l), max: Math.min(100, tv[k] + l) }; } });
+  const verdict = !c ? `<div class="ws-status" style="background:#eef1f6;color:#555">No target saved for ${String(t.date_sampled).slice(0, 4)}, so it can't be checked against limits.</div>`
+    : c.level === 'ok' ? `<div class="ws-status st-approved">On target: every sieve is within the limits of the ${c.year} target.</div>`
+    : `<div class="ws-status ${c.level === 'off' ? 'st-returned' : 'st-pending'}">${c.level === 'off' ? 'Off target' : 'Keep an eye on it'} (${c.year} target): ${devChips(t, 99)}</div>`;
+  let edit = '';
+  if (w && wsEditable(w)) edit = `<button class="btn btn-primary" onclick="closeModal();wsOpen('${t.id}')">${t.status === 'pending' && canApprove() ? 'Review / approve' : 'Edit'}</button>`;
+  else if (!w && canApprove()) edit = `<button class="btn btn-primary" onclick="ui.materialId='${t.material_id}';ui.dataType=${esc(JSON.stringify(t.sample_type))};saveUi();openTestModal('${t.id}')">Edit</button>`;
+  document.getElementById('modal-root').innerHTML = `<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal modal-wide" id="sum-root">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div class="section-title" style="margin:0">Test summary — ${esc(m.name)} ${statusBadge(t)}${isMixDesign(t) ? '<span class="mixd-tag">MIX DESIGN</span>' : ''}</div>
+      <button class="btn btn-sm" onclick="closeModal()">Close ✕</button>
+    </div>
+    ${verdict}
+    <div class="ws-head">
+      ${f('Material type', m.name)}${f('Supplier', m.supplier)}${f('Source', m.source)}
+      ${f('Date sampled', fmtDate(t.date_sampled))}${f('Sample location', t.sample_location)}${f('Sample type', t.sample_type)}
+      ${f('am / pm', t.am_pm)}${f('Description', t.description)}${f('Sampled by', w?.sampled_by)}
+      ${f('Tested by', w?.tested_by || t.created_by)}${f('Sent for approval', a.submitted_at ? `${a.submitted_by || ''} · ${fmtDateTime(a.submitted_at)}` : '')}
+      ${f('Approved', a.approved_at ? `${a.approved_by || ''} · ${fmtDateTime(a.approved_at)}` : '')}${f('Last changed', a.changed_at ? `${a.changed_by || ''} · ${fmtDateTime(a.changed_at)}` : '')}
+      ${f('Method', w ? { stone: 'Stone — separate wash portion (LS-601)', wash: 'Washed, then sieved (LS-602)', rap: 'RAP — extraction, then sieved' }[w.method] : '')}
+    </div>
+    <div class="ws-body">
+      <div class="ws-mass">${masses.map(([l, v]) => f(l, v)).join('')}${props.map(k => f(esc(PROP_LABELS[k] || k), r[k])).join('')}
+        ${!masses.length && !props.length ? '<div class="muted">Imported from the spreadsheets: only the % passing was recorded.</div>' : ''}</div>
+      <div>
+        <table class="ws-tbl"><thead><tr><th>Sieve size</th>${w ? `<th>${stone ? 'Cumulative mass retained (g)' : 'Cumulative mass retained (g)'}</th>` : ''}<th>% Passing</th><th>${tg ? tg.year + ' Target' : 'Target'}</th><th>Diff.</th><th>Limit</th><th>Specification</th></tr></thead><tbody>${rows}</tbody></table>
+        ${boxes.length ? `<div class="ws-out">${boxes.map(([l, v, d]) => `<div class="box ${l.startsWith('FM') && dv.fm && dv.fm.level !== 'ok' ? 'dv-cell-' + dv.fm.level : ''}"><span>${esc(l)}</span><b>${roundUp(v, d)}</b></div>`).join('')}</div>` : ''}
+      </div>
+    </div>
+    <div style="margin-top:14px;max-width:760px">${gradingChart(means, specs, Object.keys(tv).length ? tv : null, Object.keys(band).length ? band : null)}</div>
+    <div class="muted">Solid line: this test · dashed: target · green dotted: target ± limit · grey: specification</div>
+    ${f('Comments', t.comments)}
+    ${t.source_file ? `<div class="muted" style="margin-top:8px">Imported from ${esc(t.source_file)} › ${esc(t.source_sheet)} (row ${t.source_row})</div>` : ''}
+    <div class="row" style="margin-top:14px">${edit}<button class="btn" onclick="closeModal()">Close</button></div>
+  </div></div>`;
+}
+
 // ── New / edit test modal ──────────────────────────────────────────────────────
 let editing = null;
 function closeModal() { document.getElementById('modal-root').innerHTML = ''; editing = null; }
