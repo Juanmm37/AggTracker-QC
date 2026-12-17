@@ -1584,9 +1584,13 @@ async function runImport() {
       mixAdded++;
     }
     say(`Mix designs: added to ${mixAdded} materials`);
-    say(`Targets: ${await up('agg_targets', importData.targets.map(t => ({ ...t, updated_by: who })), 'material_id,year')} added`);
-    if (importData.replaces?.length) await applyReplaces(importData.replaces, say);
-    say(`Tests: ${await up('agg_tests', importData.tests.map(t => ({ ...t, created_by: 'Excel import', status: 'approved' })), 'import_key')} added (the rest were already in the database)`);
+    const known = new Set(have.map(x => x.id));
+    const orphan = r => !known.has(r.material_id);
+    const badT = importData.targets.filter(orphan), badX = importData.tests.filter(orphan);
+    if (badT.length || badX.length) say(`Skipped ${badT.length} targets and ${badX.length} tests for materials not in the database: ${[...new Set([...badT, ...badX].map(r => r.material_id))].join(', ')}`);
+    say(`Targets: ${await up('agg_targets', importData.targets.filter(r => !orphan(r)).map(t => ({ ...t, updated_by: who })), 'material_id,year')} added`);
+    if (importData.replaces?.length) await applyReplaces(importData.replaces.filter(r => !r.row || !orphan(r.row)), say);
+    say(`Tests: ${await up('agg_tests', importData.tests.filter(r => !orphan(r)).map(t => ({ ...t, created_by: 'Excel import', status: 'approved' })), 'import_key')} added (the rest were already in the database)`);
     await loadFromSupabase();
     say('Done.');
   } catch (e) { log.innerHTML += `<div class="msg-err">${esc(e.message)}</div>`; }
