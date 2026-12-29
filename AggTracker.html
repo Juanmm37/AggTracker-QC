@@ -1140,6 +1140,34 @@ function wsRead() {   // copy every input into ws
   ws.props = {}; document.querySelectorAll('.ws-prop').forEach(i => { if (i.value !== '') ws.props[i.dataset.k] = i.value; });
 }
 function wsInput() { wsRead(); wsDirty = true; wsCalc(); }
+// Arrow keys move between the Lab Entry cells, like a spreadsheet (Enter = down), and never change the number.
+// In text boxes left / right move the cursor first and leave the box at its edge. Date and sample type keep their own arrow keys.
+document.addEventListener('keydown', e => {
+  const el = e.target, dir = e.key === 'Enter' ? 'ArrowDown' : e.key;
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(dir) || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+  const isCell = i => i.tagName === 'INPUT' && ['number', 'text'].includes(i.type) && !i.disabled;
+  if (!el.closest?.('#ws-root') || !isCell(el)) return;
+  const side = dir === 'ArrowLeft' || dir === 'ArrowRight', fwd = dir === 'ArrowDown' || dir === 'ArrowRight';
+  if (side && el.type === 'text' && !(el.selectionStart === 0 && el.selectionEnd === el.value.length)
+      && (el.selectionStart !== el.selectionEnd || el.selectionStart !== (fwd ? el.value.length : 0))) return;
+  e.preventDefault();
+  const next = wsNextCell(el, side, fwd, isCell);
+  if (next) { next.focus(); next.select(); }
+});
+function wsNextCell(el, side, fwd, isCell) {
+  const r = el.getBoundingClientRect(), mid = b => (b.top + b.bottom) / 2, block = el.closest('.ws-head, .ws-body');
+  const cells = [...document.querySelectorAll('#ws-root input')].filter(i => i !== el && isCell(i)).map(i => ({ i, b: i.getBoundingClientRect() }));
+  const best = (list, cost) => list.sort((x, y) => cost(x.b) - cost(y.b))[0]?.i || null;
+  if (side) {   // the closest row in the next column of the same block
+    const inHead = block?.classList.contains('ws-head');
+    return best(cells.filter(c => block && block.contains(c.i) && (fwd ? c.b.left >= r.right - 1 : c.b.right <= r.left + 1) && (!inHead || Math.abs(mid(c.b) - mid(r)) < r.height)),
+      b => Math.abs(mid(b) - mid(r)) * 1000 + Math.abs(b.left - r.left));
+  }
+  const beyond = cells.filter(c => (fwd ? c.b.top >= r.bottom - 1 : c.b.bottom <= r.top + 1)
+    && !(c.i.id === 'ws-com' && block?.classList.contains('ws-head')));   // from the top boxes never jump over the masses to the comments
+  const same = beyond.filter(c => c.b.left < r.right && c.b.right > r.left);   // straight above / below first
+  return best(same.length ? same : beyond, b => Math.abs(mid(b) - mid(r)) * 10 + Math.abs(b.left - r.left));
+}
 function wsCalc() {   // refresh the calculated cells only (keeps the cursor where the technician is typing)
   if (!ws || !document.getElementById('ws-root')) return;
   const m = matById(ws.material_id); const c = wsCompute(m, ws);
