@@ -817,7 +817,7 @@ function openSummary(id, trend) {   // trend: opened from the dashboard → offe
   const props = [...propsOf(m), 'qty'].filter(k => typeof r[k] === 'number' && !['fm', 'moisture', 'ac'].includes(k));   // those three are in the boxes
   const masses = w ? [['Mass with moisture (g)', w.wet], [w.method === 'wash' ? 'Dry mass before washing (g)' : 'Dry mass (g)', w.dry],
     ...(w.method === 'rap' ? [['Mass before extraction (g)', w.ext_before], ['Mass after extraction (g)', w.ext_after]] : []),
-    ...(stone ? [['Dry mass — wash pass (g)', w.wash_dry]] : []), ['Dry mass after washing (g)', w.wash_after], ['Pan (g)', w.pan]] : [];
+    ...(stone ? [['Dry mass — wash pass (g)', w.wash_dry]] : []), ['Dry mass after washing (g)', w.wash_after], ['Pan, cumulative (g)', w.pan]] : [];
   const boxes = [['% Moisture', comp ? comp.moisture : r.moisture, 1], ['% AC', comp ? comp.ac : r.ac, 2],
     ...(comp ? [[stone ? 'Loss by washing %' : '% Washed out', comp.washLoss, 1], ['% Loss (< 0.3)', comp.sieveLoss, 2]] : []), ['FM', comp?.fm ?? r.fm, 2]]
     .filter(b => b[1] !== null && b[1] !== undefined);
@@ -1015,7 +1015,9 @@ function wsFromTest(t) {
   if (w.method === 'stone' && !w.cum) {   // stone tests saved before 29-Dec-2026 hold individual masses: turn them into cumulative
     let sum = 0; Object.keys(ret).sort((a, b) => b - a).forEach(k => { if (num(ret[k]) !== null) { sum += +ret[k]; ret[k] = String(+roundUp(sum, 2)); } });
   }
-  return Object.assign(wsNew(matById(t.material_id)), w, { id: t.id, status: t.status || 'approved', approval: t.extra?.approval || null,
+  let pan = w.pan ?? '';
+  if (!w.pan_cum && num(pan) !== null) pan = String(+roundUp(+pan + Math.max(0, ...Object.values(ret).map(v => num(v) ?? 0)), 2));   // saved before the pan was cumulative
+  return Object.assign(wsNew(matById(t.material_id)), w, { pan, id: t.id, status: t.status || 'approved', approval: t.extra?.approval || null,
     material_id: t.material_id, sample_type: t.sample_type, date_sampled: t.date_sampled,
     sample_location: t.sample_location || '', comments: t.comments || '', mix_design: isMixDesign(t), props: p, ret });
 }
@@ -1076,7 +1078,8 @@ function wsCompute(m, w) {
       if (wa > wd) out.warn.push('Dry mass after washing is more than before washing.');
     }
     const pan = num(w.pan);
-    if (dry && pan !== null) out.sieveLoss = (dry - (cum + pan)) / dry * 100;
+    if (pan !== null) { out.panInd = pan - cum; if (pan < cum - 1e-9) out.warn.push('Cumulative mass on the PAN is less than on the sieve above.'); }
+    if (dry && pan !== null) out.sieveLoss = (dry - pan) / dry * 100;   // the pan is cumulative: everything recovered
   } else {
     let base = dry;   // mass the % retained is based on
     if (w.method === 'rap') {
@@ -1102,7 +1105,8 @@ function wsCompute(m, w) {
       out.washLoss = (base - da) / base * 100;
       if (da > base) out.warn.push('Dry mass after washing is more than before washing.');
     }
-    if (da && last !== null && pan !== null) out.sieveLoss = (da - (last + pan)) / da * 100;
+    if (last !== null && pan !== null && pan < last - 1e-9) out.warn.push('Cumulative mass on the PAN is less than on the sieve above.');
+    if (da && last !== null && pan !== null) out.sieveLoss = (da - pan) / da * 100;
     if ((m.props || []).includes('fm') && FM_SIEVES.slice(1).every(k => out.pass[k] !== undefined || !keys.includes(k))) {
       out.fm = FM_SIEVES.reduce((a, k) => a + (out.pass[k] !== undefined ? 100 - out.pass[k] : 0), 0) / 100;
     }
@@ -1146,6 +1150,7 @@ function wsCalc() {   // refresh the calculated cells only (keeps the cursor whe
     set(`ws-pr-${k}`, f(r.pctRet));
     set(`ws-p-${k}`, f(r.pass));
   });
+  const pi = document.getElementById('ws-ind-pan'); if (pi) pi.textContent = f(c.panInd);
   const box = (id, v, d, bad) => { const el = document.getElementById(id); if (!el) return; el.textContent = v === null ? '—' : roundUp(v, d); el.parentElement.className = 'box' + (bad ? ' ws-bad' : ''); };
   box('ws-o-moist', c.moisture, 1);
   box('ws-o-ac', c.ac, 2);
@@ -1199,7 +1204,7 @@ function renderWorksheet() {
     keys.forEach(k => rows += `<tr><td class="k">${sieveLabel(k)}</td><td>${retInp(k)}</td>
       <td class="calc" id="ws-pr-${k}"></td><td class="calc pass" id="ws-p-${k}"></td><td class="muted2">${tgtCell(k)}</td><td class="muted2">${specCell(k)}</td></tr>`);
   }
-  rows += `<tr><td class="k">PAN</td>${stone ? '<td></td>' : ''}<td>${inp('ws-pan', w.pan)}</td><td colspan="${stone ? 3 : 4}" class="muted2" style="font-size:11px;text-align:left">Mass in the pan only, not cumulative</td></tr>`;
+  rows += `<tr><td class="k">PAN</td>${stone ? '<td class="calc" id="ws-ind-pan"></td>' : ''}<td>${inp('ws-pan', w.pan)}</td><td colspan="${stone ? 3 : 4}" class="muted2" style="font-size:11px;text-align:left">Cumulative: last sieve + pan</td></tr>`;
   const head = stone
     ? '<th>Sieve size</th><th>Individual mass retained (g)</th><th>Cumulative mass retained (g)</th><th>% Passing</th>'
     : '<th>Sieve size</th><th>Cumulative mass retained (g)</th><th>% Retained</th><th>% Passing</th>';
@@ -1314,7 +1319,7 @@ async function wsSave(mode) {   // mode: 'pending' (send / keep for approval), '
   if (prev?.results?.qty !== undefined) res.qty = prev.results.qty;
   const now = new Date().toISOString();
   const worksheet = { method: ws.method, wet: ws.wet, dry: ws.dry, ext_before: ws.ext_before, ext_after: ws.ext_after, wash_dry: ws.wash_dry, wash_after: ws.wash_after,
-                      pan: ws.pan, ret: ws.ret, cum: true, sampled_by: ws.sampled_by, tested_by: prev?.extra?.worksheet?.tested_by || currentUser.name };
+                      pan: ws.pan, ret: ws.ret, cum: true, pan_cum: true, sampled_by: ws.sampled_by, tested_by: prev?.extra?.worksheet?.tested_by || currentUser.name };
   let approval = Object.assign({}, prev?.extra?.approval || {});
   let status = prev?.status || 'pending';
   if (mode === 'pending') {
