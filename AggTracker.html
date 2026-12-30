@@ -1664,7 +1664,7 @@ function renderTargets() {
     <div class="mat-bar">
       ${materialSelect('tgt-mat', m.id, 'tgtChange')}
       <div class="form-group"><label>Target year</label><select id="tgt-year" onchange="tgtPick=null;tgtChange()">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
-      <button class="btn" onclick="wmOpen('${esc(m.id)}')">Blank worksheet</button>${tgtWarn(m) ? '' : tgtChip(m)}
+      ${tgtWarn(m) ? '' : tgtChip(m)}
     </div>
     ${tgtWarn(m)}
     <div class="section-title">${year} target — ${esc(m.name)}</div>
@@ -1681,7 +1681,7 @@ function renderTargets() {
     <div class="section-title">Target for each sieve — ${year}</div>
     <div class="vals-grid">${keys.map(k => `<div class="form-group"><label>${esc(keyLabel(m, k))}</label><input class="t-val" data-k="${k}" value="${esc(tgtBox(m, year, k))}" ${isViewOnly() ? 'readonly' : ''}></div>`).join('')}</div>
     <div id="t-msg">${tgtNote(m, year)}</div>
-    ${isViewOnly() ? '' : `<div class="row" style="margin-top:12px"><button class="btn btn-primary" onclick="saveTarget(${year})">Save ${year} target</button></div>`}
+    <div class="row" style="margin-top:12px">${isViewOnly() ? '' : `<button class="btn btn-primary" onclick="saveTarget(${year})">Save ${year} target</button>`}<button class="btn btn-primary" onclick="wmOpen('${esc(m.id)}')">Blank worksheet</button></div>
   </div>
   ${renderLimits(m, year, defType)}
   <div class="card"><div class="section-title">Target history</div>
