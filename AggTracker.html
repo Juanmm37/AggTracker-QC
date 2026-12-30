@@ -195,6 +195,12 @@ ul.since{margin:0 0 10px 18px;padding:0;font-size:13px;line-height:1.7}
 .ws-tbl td.dv-cell-watch,.ws-out .box.dv-cell-watch{background:#ffeb9c;color:#7d5a00}
 .ws-tbl td.dv-cell-off,.ws-out .box.dv-cell-off{background:#ffc7ce;color:#9c0006}
 .lim-tbl input{width:70px;padding:3px 6px;text-align:right}
+.tgt-tbl td.l,.tgt-tbl th.l{text-align:left}
+.tgt-tbl th,.tgt-tbl td{padding-left:5px!important;padding-right:5px!important}
+.tgt-tbl tr.on td{background:#e8f0fe;font-weight:700}
+#tgt-ref{margin-bottom:16px}
+#tgt-tests{margin-top:14px}
+#tgt-tests .data-wrap{max-height:320px}
 .tgt-src{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
 .tgt-opt{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:44px;padding:5px 12px;border:1px solid #e0e4ea;border-radius:8px}
 .tgt-opt label{display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer}
@@ -1615,10 +1621,10 @@ function renderTargets() {
   const keys = tgtKeys(m);
   const types = Object.keys(typesFor(m.id));
   const compare = tg.slice(0, 6);
-  const defType = tgtPick?.type || (types.includes('Production') ? 'Production' : types[0]);
-  const defYear = tgtPick?.year || year - 1;
+  const defType = tgtPick?.type || tgtTypes(m, year)[0] || types[0];
+  const defYear = tgtPick?.year || tgtLastYear(m, defType, year) || year - 1;
   const src = tgtSource(m, year), dis = isViewOnly() ? 'disabled' : '';
-  const two = mixUsed(m, 2), names = ds => ds.map(d => esc(`${d.lab} ${d.year}`.trim())).join(' and ');
+  const two = mixUsed(m, 2), names = ds => ds.map(mixName).join(' and ');
   const opt = (id, on, body) => `<div class="tgt-opt ${src === id ? 'on' : ''} ${on ? '' : 'off'}" data-src="${id}"><label><input type="radio" name="tgt-src" ${src === id ? 'checked' : ''} ${on ? dis : 'disabled'} onclick="tgtSet('${id}')">`+body+'</div>';
   return `<div class="card">
     <div class="mat-bar">
@@ -1626,24 +1632,26 @@ function renderTargets() {
       <div class="form-group"><label>Target year</label><select id="tgt-year" onchange="tgtPick=null;tgtChange()">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
     </div>
     <div class="section-title">${year} target — ${esc(m.name)}</div>
-    ${isViewOnly() ? '' : `<div class="info-note">Pick where the ${year} target comes from and the boxes below fill in. Adjust if needed, then save.</div>`}
+    ${isViewOnly() ? '' : `<div class="info-note">Pick where the ${year} target comes from. The target boxes at the bottom fill in. Adjust if needed, then save.</div>`}
     <div class="tgt-src">
-      ${opt('mix1', two.length > 0, `Latest mix design</label><span class="muted">${two.length ? names(two.slice(-1)) : 'No mix designs recorded for this material yet.'}</span>`)}
-      ${opt('mix2', two.length > 1, `Average of the last two mix designs</label><span class="muted">${two.length > 1 ? names(two.slice().reverse()) : two.length ? 'Only one mix design recorded.' : ''}</span>`)}
+      ${opt('mix1', two.length > 0, `Latest mix design</label><span class="muted">${two.length ? names(two.slice(0, 1)) : 'No mix design sample or record for this material yet.'}</span>`)}
+      ${opt('mix2', two.length > 1, `Average of the last two mix designs</label><span class="muted">${two.length > 1 ? names(two) : two.length ? 'Only one mix design on record.' : ''}</span>`)}
       ${opt('tests', types.length > 0, `Average of</label>
         <select id="avg-year" ${dis}>${[...new Set([year - 1, year - 2, year, defYear])].sort((a, b) => b - a).map(y => `<option ${y === defYear ? 'selected' : ''}>${y}</option>`).join('')}</select>
         <select id="avg-type" ${dis}>${types.map(t => `<option ${t === defType ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
         <span class="muted">tests</span>${isViewOnly() || !types.length ? '' : `<button class="btn btn-sm" onclick="tgtSet('tests')">Fill from average</button>`}`)}
     </div>
+    <div id="tgt-ref">${tgtRef(m, year)}</div>
+    <div class="section-title">Target for each sieve — ${year}</div>
     <div class="vals-grid">${keys.map(k => `<div class="form-group"><label>${esc(keyLabel(m, k))}</label><input class="t-val" data-k="${k}" value="${esc(tgtBox(m, year, k))}" ${isViewOnly() ? 'readonly' : ''}></div>`).join('')}</div>
     <div id="t-msg">${tgtNote(m, year)}</div>
     ${isViewOnly() ? '' : `<div class="row" style="margin-top:12px"><button class="btn btn-primary" onclick="saveTarget(${year})">Save ${year} target</button></div>`}
-    <div id="tgt-ref" style="margin-top:20px">${tgtRef(m, year)}</div>
   </div>
   ${renderLimits(m, year, defType)}
   <div class="card"><div class="section-title">Target history</div>
     ${compare.length ? `<div class="data-wrap"><table class="data-table"><tr><th>Sieve / property</th>${compare.map(t => `<th>${t.year}</th>`).join('')}</tr>
       ${keys.map(k => `<tr><td class="l">${esc(keyLabel(m, k))}</td>${compare.map(t => `<td>${esc(tgtFmt(k, t.values?.[k]))}</td>`).join('')}</tr>`).join('')}</table></div>` : '<div class="muted">No targets saved for this material yet.</div>'}
+    ${renderMixDesigns(m)}
   </div>`;
 }
 
@@ -1665,7 +1673,7 @@ function tgtBox(m, year, k) {
 }
 function tgtNote(m, year) {
   const saved = tgtSaved(m, year), b = saved?.values?._basis, src = tgtSource(m, year);
-  const mixTxt = ds => `${ds.length > 1 ? `the average of the last ${ds.length} mix designs` : 'the latest mix design'} (${ds.map(d => esc(`${d.lab} ${d.year}`.trim())).join(', ')})`;
+  const mixTxt = ds => `${ds.length > 1 ? `the average of the last ${ds.length} mix designs` : 'the latest mix design'} (${ds.map(mixName).join(' and ')})`;
   if (tgtLastFill) {
     if (src !== 'tests') return `<div class="msg-ok">Filled from ${mixTxt(mixUsed(m))}. Not saved yet: review, then save.</div>`;
     const all = tgtTests(), left = all.filter(t => tgtPick.excluded.has(t.id)).length;
@@ -1679,13 +1687,45 @@ function tgtNote(m, year) {
   return `<div class="muted">Saved ${year} target${who}: ${b.source === 'mix' ? mixTxt(b.designs) : `the average of ${b.n} ${esc(b.type)} tests from ${b.year}${b.excluded?.length ? `, ${b.excluded.length} left out as outliers` : ''}`}.</div>
     ${differs ? `<div class="msg-warn">The saved target isn't the same as this source gives now: it was adjusted by hand, or the ${b.source === 'mix' ? 'mix designs' : 'tests'} changed since.${isViewOnly() ? '' : ' To fill it in again, click the option above.'}</div>` : ''}`;
 }
-function tgtRef(m, year) { return tgtSource(m, year) === 'tests' && tgtPick ? tgtTestList(m) : renderMixDesigns(m, year); }   // what the numbers come from
+// The last year (before the target year) with tests of a type
+function tgtLastYear(m, type, year) { return Math.max(0, ...testsFor(m.id).filter(t => t.sample_type === type).map(t => +t.date_sampled.slice(0, 4)).filter(y => y < year)) || null; }
+// Test types to show: Production and Shipping, or the others when the material has neither or they are newer (suppliers: Into Stockpile). Most recent first.
+const TGT_ORDER = t => ({ Production: 0, Shipping: 1 })[t] ?? 2;
+function tgtTypes(m, year) {
+  const ly = {}; Object.keys(typesFor(m.id)).forEach(t => { const y = tgtLastYear(m, t, year); if (y) ly[t] = y; });
+  const have = Object.keys(ly), main = have.filter(t => TGT_ORDER(t) < 2), newest = Math.max(0, ...main.map(t => ly[t]));
+  return have.filter(t => main.includes(t) || ly[t] > newest).sort((a, b) => ly[b] - ly[a] || TGT_ORDER(a) - TGT_ORDER(b));
+}
+// What the numbers come from: the last two mix designs, then the latest Production and Shipping averages. The rows in use are ticked.
+function tgtRef(m, year) {
+  const src = tgtSource(m, year), b = tgtSaved(m, year)?.values?._basis, keys = tgtKeys(m).filter(k => k !== 'moisture');
+  const used = !src.startsWith('mix') ? [] : !tgtLastFill && b ? b.designs.map(mixYear) : mixUsed(m).map(d => d.year);   // a saved target keeps the designs it was made from
+  const rows = mixUsed(m, 2).map(d => ({ on: used.includes(d.year), what: d.sample ? 'Mix design sample' : 'Mix design (from the spreadsheet)', year: d.year, values: d.values,
+    when: d.sample ? fmtDate(d.date) + (d.sets > 1 ? ` <span class="muted">(latest of ${d.sets})</span>` : '') : d.date ? fmtDate(d.date) : '' }));
+  if (rows.length && !rows[0].what.includes('sample') && mixAddedHere(mixUsed(m, 1)[0])) rows[0].what = 'Mix design (added by hand)';
+  const types = tgtTypes(m, year).sort((a, b) => TGT_ORDER(a) - TGT_ORDER(b));
+  const pick = src === 'tests' ? tgtPick : null;
+  if (pick && !types.includes(pick.type)) types.push(pick.type);
+  types.forEach(type => {
+    const mine = pick?.type === type, y = mine ? pick.year : tgtLastYear(m, type, year); if (!y) return;
+    const all = testsFor(m.id).filter(t => t.sample_type === type && t.date_sampled.startsWith(String(y))), inAvg = mine ? all.filter(t => !pick.excluded.has(t.id)) : all;
+    const values = {}; keys.forEach(k => { const st = statsFor(inAvg, k); if (st.n) values[k] = st.mean; });
+    rows.push({ on: mine, what: `${esc(type)} tests`, year: y, values, when: `Average of ${inAvg.length}${inAvg.length < all.length ? ` of ${all.length}` : ''} test${all.length === 1 ? '' : 's'}` });
+  });
+  const shown = keys.filter(k => rows.some(x => typeof x.values[k] === 'number'));
+  return `${rows.length ? `<div class="data-wrap"><table class="data-table tgt-tbl"><thead><tr><th>Used</th><th class="l">Based on</th><th>Year</th><th>Sampled</th>${shown.map(k => `<th>${esc(keyLabel(m, k))}</th>`).join('')}</tr></thead><tbody>
+      ${rows.map(x => `<tr class="${x.on ? 'on' : ''}"><td>${x.on ? '✔' : ''}</td><td class="l">${x.what}</td><td>${x.year}</td><td>${x.when}</td>${shown.map(k => `<td>${typeof x.values[k] === 'number' ? roundUp(x.values[k], tgtDec(k)) : ''}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>` : '<div class="muted">No mix designs or tests for this material yet.</div>'}
+    ${pick ? `<div id="tgt-tests">${tgtTestList(m)}</div>` : ''}`;
+}
 function tgtPaint() {   // refresh the target part only, so typed drift limits stay
   const m = matById(tgtMix.material_id), year = tgtMix.target_year, src = tgtSource(m, year);
   document.querySelectorAll('.tgt-opt').forEach(o => { const on = o.dataset.src === src; o.classList.toggle('on', on); o.querySelector('input').checked = on; });
   document.querySelectorAll('.t-val').forEach(i => { if (i.dataset.k !== 'moisture') i.value = tgtBox(m, year, i.dataset.k); });
   document.getElementById('t-msg').innerHTML = tgtNote(m, year);
+  const top = document.querySelector('#tgt-tests .data-wrap')?.scrollTop || 0;
   document.getElementById('tgt-ref').innerHTML = tgtRef(m, year);
+  const list = document.querySelector('#tgt-tests .data-wrap'); if (list) list.scrollTop = top;   // ticking a test must not jump the list
 }
 function tgtSet(src) {   // one of the three options was picked
   if (src !== 'tests') { tgtMix.n = src === 'mix2' ? 2 : 1; tgtLastFill = 'mix'; tgtPaint(); return; }
@@ -1702,6 +1742,24 @@ function tgtSet(src) {   // one of the three options was picked
   tgtLastFill = 'tests'; tgtPaint();
 }
 
+// ── Mix designs used for targets: one per year, newest first ──
+// 1) a design added by hand in the app, 2) the latest approved test tagged as a mix design sample for that year, 3) the gradation copied from the spreadsheets.
+function mixSampleYear(t) {   // "2027 Mix Designs" in the comments; without a year, samples from September on are for the next year
+  const c = (t.comments || '').match(/\b(20\d\d)\s*mix\s*design/i); if (c) return +c[1];
+  const [y, mo] = t.date_sampled.split('-').map(Number); return mo >= 9 ? y + 1 : y;
+}
+function mixAddedHere(d) { return /^d\d{12,}$/.test(d?.id || ''); }
+function mixName(d) { return esc(d.sample ? `${d.year} sample, ${fmtDate(d.date)}` : `${d.lab || ''} ${d.year}`.trim()); }
+function mixByYear(m) {
+  const by = {}, score = d => (mixAddedHere(d) ? 1e4 : 0) + (/^cap/i.test(d.lab || '') ? 100 : 0) + Object.keys(d.values || {}).length;
+  mixDesigns(m).forEach(d => { const y = mixYear(d); if (y && (!by[y] || score(d) >= score(by[y]))) by[y] = { ...d, year: y }; });
+  testsFor(m.id).filter(t => isMixDesign(t) && !/discard/i.test(t.comments || '')).sort((a, b) => a.date_sampled < b.date_sampled ? -1 : 1).forEach(t => {
+    const y = mixSampleYear(t); if (mixAddedHere(by[y])) return;
+    by[y] = { id: t.id, sample: true, lab: '', year: y, date: t.date_sampled, values: t.results || {}, sets: (by[y]?.sets || 0) + 1 };
+  });
+  return Object.values(by).sort((a, b) => b.year - a.year);
+}
+
 // ── Mix design gradations (from the Excel "Mix Design Gradations" tables; Mark adds new ones each year) ──
 // Stored with the material in agg_materials.report_cfg.mix_designs = [{id, lab, year, date, note, values}]
 let tgtMix = null;        // { material_id, target_year, n: 1 | 2 } — use the latest design, or the last two
@@ -1716,38 +1774,26 @@ function mixDefault(m, year, basis) {
   const n = basis?.source === 'mix' ? Math.min(2, Math.max(1, basis.designs.length)) : 1;
   return { material_id: m.id, target_year: year, n };
 }
-// The designs the target comes from: the latest design for this target year (or older), plus the one before when "last two" is picked
-function mixUsed(m, n) {
-  const ds = mixDesigns(m);
-  const upTo = ds.filter(d => mixYear(d) <= tgtMix.target_year);
-  return (upTo.length ? upTo : ds).slice(-(n || tgtMix.n));
-}
+// The designs the target comes from (newest first): the latest for this target year or older, plus the year before it when "last two" is picked
+function mixUsed(m, n) { return mixByYear(m).filter(d => d.year <= tgtMix.target_year).slice(0, n || tgtMix.n); }
 function mixAvg(m, keys) {
   const ds = mixUsed(m);
   const out = {};
   keys.forEach(k => { const v = ds.map(d => d.values?.[k]).filter(x => typeof x === 'number'); if (v.length) out[k] = v.reduce((a, b) => a + b, 0) / v.length; });
   return { out, n: ds.length, ds };
 }
-function renderMixDesigns(m, year) {
-  const ds = mixDesigns(m);
-  const keys = tgtKeys(m).filter(k => k !== 'moisture');
-  const shown = keys.filter(k => ds.some(d => typeof d.values?.[k] === 'number'));
-  const edit = canApprove();
-  const picked = tgtSource(m, year).startsWith('mix'), savedB = tgtSaved(m, year)?.values?._basis;
-  const { out, n, ds: used } = picked && ds.length ? mixAvg(m, shown) : { out: {}, n: 0, ds: [] };
-  const usedIds = new Set(picked && !tgtLastFill && savedB ? savedB.designs.map(d => d.id) : used.map(d => d.id));   // a saved target keeps the designs it was made from
-  const later = ds.filter(d => mixYear(d) > year).length;
-  return `<div class="section-title">Mix designs — ${esc(m.name)}</div>
-    ${ds.length ? `${later ? `<div class="muted" style="margin-bottom:6px">Designs newer than ${year} are not used.</div>` : ''}
-    <div class="data-wrap"><table class="data-table"><thead><tr><th>Used</th><th>Lab</th><th>Year</th>${shown.map(k => `<th>${esc(keyLabel(m, k))}</th>`).join('')}${edit ? '<th></th>' : ''}</tr></thead><tbody>
-      ${ds.slice().reverse().map(d => { const on = usedIds.has(d.id); return `<tr style="${on ? 'background:#f5f8ff;font-weight:700' : 'color:#888'}">
-        <td>${on ? '✔' : ''}</td>
-        <td>${esc(d.lab)}${d.note ? ` <span class="muted">(${esc(d.note)})</span>` : ''}</td><td>${esc(d.year)}</td>
+function renderMixDesigns(m) {   // every gradation copied from the spreadsheets or added by hand, folded away under the target history
+  const ds = mixDesigns(m), edit = canApprove() && !isViewOnly();
+  if (!ds.length && !edit) return '';
+  const shown = tgtKeys(m).filter(k => k !== 'moisture' && ds.some(d => typeof d.values?.[k] === 'number'));
+  return `<details style="margin-top:16px"><summary style="cursor:pointer;font-weight:700;color:#1f3864">Mix design gradations from the spreadsheets (${ds.length})</summary>
+    <div class="muted" style="margin:8px 0">Kept as history. The target uses the tagged mix design sample from Test Records; these are only used for years without one. A design added by hand is used instead of that year's sample.</div>
+    ${ds.length ? `<div class="data-wrap"><table class="data-table"><thead><tr><th>Lab</th><th>Year</th>${shown.map(k => `<th>${esc(keyLabel(m, k))}</th>`).join('')}${edit ? '<th></th>' : ''}</tr></thead><tbody>
+      ${ds.slice().reverse().map(d => `<tr><td>${esc(d.lab)}${d.note ? ` <span class="muted">(${esc(d.note)})</span>` : ''}</td><td>${esc(d.year)}</td>
         ${shown.map(k => `<td>${typeof d.values?.[k] === 'number' ? roundUp(d.values[k], tgtDec(k)) : ''}</td>`).join('')}
-        ${edit ? `<td><button class="btn btn-sm" onclick="mixOpen('${esc(d.id)}')">Edit</button></td>` : ''}</tr>`; }).join('')}
-      ${n > 1 ? `<tr style="font-weight:800;background:#eef2f9"><td></td><td colspan="2" class="l">Average of ${n}</td>${shown.map(k => `<td>${out[k] !== undefined ? roundUp(out[k], tgtDec(k)) : ''}</td>`).join('')}${edit ? '<td></td>' : ''}</tr>` : ''}
-    </tbody></table></div>` : '<div class="empty-state">No mix designs recorded for this material yet.</div>'}
-    ${edit ? `<div class="row" style="margin-top:10px"><button class="btn btn-sm" onclick="mixOpen(null)">+ Add mix design</button></div>` : ''}`;
+        ${edit ? `<td><button class="btn btn-sm" onclick="mixOpen('${esc(d.id)}')">Edit</button></td>` : ''}</tr>`).join('')}
+    </tbody></table></div>` : ''}
+    ${edit ? `<div class="row" style="margin-top:10px"><button class="btn btn-sm" onclick="mixOpen(null)">+ Add mix design</button></div>` : ''}</details>`;
 }
 function mixOpen(id) {
   const m = matById(ui.materialId);
@@ -1885,7 +1931,7 @@ async function saveTarget(year) {
   const prev = targetsFor(ui.materialId).find(t => t.year === year)?.values?._basis;
   if (tgtLastFill === 'mix' && tgtMix && tgtMix.material_id === ui.materialId && tgtMix.target_year === year) {
     const ds = mixUsed(matById(ui.materialId));
-    vals._basis = { source: 'mix', designs: ds.map(d => ({ id: d.id, lab: d.lab, year: d.year })) };
+    vals._basis = { source: 'mix', designs: ds.map(d => ({ id: d.id, lab: d.lab, year: d.year, date: d.date || null, sample: !!d.sample })) };
   } else if (tgtLastFill === 'tests' && tgtPick && tgtPick.material_id === ui.materialId && tgtPick.target_year === year) {
     const all = tgtTests();
     vals._basis = { source: 'tests', year: tgtPick.year, type: tgtPick.type, n: all.length - all.filter(t => tgtPick.excluded.has(t.id)).length,
