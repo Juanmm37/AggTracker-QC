@@ -1701,7 +1701,7 @@ function tgtRef(m, year) {
   const src = tgtSource(m, year), b = tgtSaved(m, year)?.values?._basis, keys = tgtKeys(m).filter(k => k !== 'moisture');
   const used = !src.startsWith('mix') ? [] : !tgtLastFill && b ? b.designs.map(mixYear) : mixUsed(m).map(d => d.year);   // a saved target keeps the designs it was made from
   const rows = mixUsed(m, 2).map(d => ({ on: used.includes(d.year), what: d.sample ? 'Mix design sample' : 'Mix design (from the spreadsheet)', year: d.year, values: d.values,
-    when: d.sample ? fmtDate(d.date) + (d.sets > 1 ? ` <span class="muted">(latest of ${d.sets})</span>` : '') : d.date ? fmtDate(d.date) : '' }));
+    when: d.sample ? fmtDate(d.date) + (d.sets > 1 ? ` ${mixRetest(d)}` : '') : d.date ? fmtDate(d.date) : '' }));
   if (rows.length && !rows[0].what.includes('sample') && mixAddedHere(mixUsed(m, 1)[0])) rows[0].what = 'Mix design (added by hand)';
   const types = tgtTypes(m, year).sort((a, b) => TGT_ORDER(a) - TGT_ORDER(b));
   const pick = src === 'tests' ? tgtPick : null;
@@ -1749,7 +1749,9 @@ function mixSampleYear(t) {   // "2027 Mix Designs" in the comments; without a y
   const [y, mo] = t.date_sampled.split('-').map(Number); return mo >= 9 ? y + 1 : y;
 }
 function mixAddedHere(d) { return /^d\d{12,}$/.test(d?.id || ''); }
-function mixName(d) { return esc(d.sample ? `${d.year} sample, ${fmtDate(d.date)}` : `${d.lab || ''} ${d.year}`.trim()); }
+// Mark asks for another set when the first is too far off, sometimes 3 or 4 times: only the last set counts
+function mixRetest(d) { return d.sets > 1 ? `(retested${d.sets > 2 ? `, ${d.sets === 3 ? '3rd' : d.sets + 'th'} set` : ''})` : ''; }
+function mixName(d) { return esc(d.sample ? `${d.year} sample, ${fmtDate(d.date)} ${mixRetest(d)}`.trim() : `${d.lab || ''} ${d.year}`.trim()); }
 function mixByYear(m) {
   const by = {}, score = d => (mixAddedHere(d) ? 1e4 : 0) + (/^cap/i.test(d.lab || '') ? 100 : 0) + Object.keys(d.values || {}).length;
   mixDesigns(m).forEach(d => { const y = mixYear(d); if (y && (!by[y] || score(d) >= score(by[y]))) by[y] = { ...d, year: y }; });
@@ -1931,7 +1933,7 @@ async function saveTarget(year) {
   const prev = targetsFor(ui.materialId).find(t => t.year === year)?.values?._basis;
   if (tgtLastFill === 'mix' && tgtMix && tgtMix.material_id === ui.materialId && tgtMix.target_year === year) {
     const ds = mixUsed(matById(ui.materialId));
-    vals._basis = { source: 'mix', designs: ds.map(d => ({ id: d.id, lab: d.lab, year: d.year, date: d.date || null, sample: !!d.sample })) };
+    vals._basis = { source: 'mix', designs: ds.map(d => ({ id: d.id, lab: d.lab, year: d.year, date: d.date || null, sample: !!d.sample, sets: d.sets || 1 })) };
   } else if (tgtLastFill === 'tests' && tgtPick && tgtPick.material_id === ui.materialId && tgtPick.target_year === year) {
     const all = tgtTests();
     vals._basis = { source: 'tests', year: tgtPick.year, type: tgtPick.type, n: all.length - all.filter(t => tgtPick.excluded.has(t.id)).length,
