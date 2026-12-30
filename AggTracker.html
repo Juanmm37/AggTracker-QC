@@ -1945,15 +1945,23 @@ function tgtWarn(m) {
     : s.s === 'none' ? '<div class="msg-err"><b>No target for this material.</b> None has ever been saved.</div>' : '';
 }
 function tgtGo(id) { ui.materialId = id; ui.tgtYear = ''; saveUi(); tgtPick = null; tgtMix = null; tgtLastFill = null; renderView(); window.scrollTo(0, 0); }
-function tgtOverview() {   // every active material by colour: what is done for the season and what is still missing
-  const f = tgtSeason(), by = { new: [], prev: [], old: [], none: [], spec: [] };
-  db.materials.filter(m => m.active !== false).forEach(m => by[tgtStatus(m).s].push(m));
-  const need = by.prev.length + by.old.length + by.none.length, chip = (s, one, many) => `<span class="tst tst-${s}">${by[s].length} ${by[s].length === 1 ? one : many}</span>`;
-  const list = (s, title, empty) => !by[s].length && !empty ? '' : `<div class="tst-h">${title}</div><div class="tst-list">${by[s].map(m =>
-    `<button class="tst tst-${s}" onclick="tgtGo('${esc(m.id)}')">${esc(m.name)} <span>${esc(m.source)}${s === 'old' ? ' · last ' + tgtStatus(m).year : ''}</span></button>`).join('') || `<span class="muted">${empty}</span>`}</div>`;
-  return `<details class="card tst-card" ${ui.tgtList ? 'open' : ''} ontoggle="ui.tgtList=this.open;saveUi()"><summary><b>${need ? `${need} material${need > 1 ? 's' : ''} still need${need > 1 ? '' : 's'} a ${f} target` : `Every material has a ${f} target`}</b>
+// Was this material sampled for that year's mix designs? By the tag, or by date (September to December of the year before) when the tag has no year or a wrong one.
+function mixSampled(m, year) {
+  return mixByYear(m).some(d => d.year === year) || db.tests.some(t => t.material_id === m.id && isMixDesign(t) && !/discard/i.test(t.comments || '')
+    && (mixSampleYear(t) === year || (t.date_sampled >= `${year - 1}-09-01` && t.date_sampled < `${year}-01-01`)));
+}
+function tgtOverview() {   // the count covers only the materials sampled for the season's mix designs; the rest are listed below by the age of their target
+  const f = tgtSeason(), all = db.materials.filter(m => m.active !== false), by = { new: [], prev: [], old: [], none: [], spec: [] };
+  all.forEach(m => by[tgtStatus(m).s].push(m));
+  const smp = new Set(all.filter(m => mixSampled(m, f))), miss = ['prev', 'old', 'none', 'spec'].flatMap(s => by[s].filter(m => smp.has(m))), rest = s => by[s].filter(m => !smp.has(m)), n = miss.length;
+  const title = !smp.size ? `No materials sampled for the ${f} mix designs yet` : n ? `${n} material${n > 1 ? 's' : ''} still need${n > 1 ? '' : 's'} a ${f} target` : `All ${smp.size} materials sampled for the ${f} mix designs have a target`;
+  const chip = (s, one, many) => `<span class="tst tst-${s}">${by[s].length} ${by[s].length === 1 ? one : many}</span>`;
+  const list = (ms, head, empty) => !ms.length && !empty ? '' : `<div class="tst-h">${head}</div><div class="tst-list">${ms.map(m => { const st = tgtStatus(m);
+    return `<button class="tst tst-${st.s}" onclick="tgtGo('${esc(m.id)}')">${esc(m.name)} <span>${esc(m.source)}${st.s === 'old' ? ' · last ' + st.year : ''}</span></button>`; }).join('') || `<span class="muted">${empty}</span>`}</div>`;
+  return `<details class="card tst-card" ${ui.tgtList ? 'open' : ''} ontoggle="ui.tgtList=this.open;saveUi()"><summary><b>${title}</b>${n ? ` <span class="muted">of ${smp.size} sampled for the ${f} mix designs</span>` : ''}
       ${chip('new', `${f} target`, `${f} targets`)}${chip('prev', `${f - 1} target`, `${f - 1} targets`)}${chip('old', 'old target', 'old targets')}${chip('none', 'no target', 'no target')}</summary>
-    ${list('new', `${f} target`, 'None saved yet.')}${list('prev', `${f - 1} target, ${f} still missing`)}${list('old', `Old target, ${f} still missing`)}${list('none', `No target, ${f} still missing`)}${list('spec', 'Granulars: specification only')}</details>`;
+    ${list(by.new, `${f} target`, 'None saved yet.')}${list(miss, `Sampled for the ${f} mix designs, target still missing`)}
+    ${list(rest('prev'), `Not sampled for ${f}: ${f - 1} target`)}${list(rest('old'), `Not sampled for ${f}: old target`)}${list(rest('none'), `Not sampled for ${f}: no target`)}${list(rest('spec'), 'Granulars: specification only')}</details>`;
 }
 
 function wmOpen(id) { wm = { material_id: id, year: null }; wmRender(); }
