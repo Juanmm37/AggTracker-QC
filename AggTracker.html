@@ -356,7 +356,7 @@ button.tst{cursor:pointer;text-align:left;white-space:normal}button.tst:hover{ou
       <button class="nav-btn" onclick="showView('dashboard')">Dashboard<span class="nav-badge" id="nav-pending" style="display:none"></span></button>
       <button class="nav-btn" onclick="showView('data')">Test Records</button>
       <button class="nav-btn" onclick="showView('reports')">Reports</button>
-      <button class="nav-btn" onclick="showView('targets')">Targets</button>
+      <button class="nav-btn" onclick="showView('targets')">Targets &amp; Blank Worksheets</button>
       <button class="nav-btn" onclick="showView('import')">Import</button>
       <button id="syncNowBtn" class="nav-btn" onclick="syncNow()" title="Sync with cloud"><span class="sync-icon">↻</span></button>
     </div>
@@ -1594,7 +1594,7 @@ function renderDashboard() {
     </div>
     <div class="card">
       <div class="section-title">Latest results</div>
-      <div class="muted" style="margin-bottom:8px">Key results compare each test with its target (the mix design): <span class="dv dv-ok">On target</span> · <span class="dv dv-watch">yellow</span> = close to the limit · <span class="dv dv-off">red</span> = over the limit · <span class="dv dv-drift">↗ drifting</span> = the last 3 tests all lean the same way. <span class="dv dv-more">+2</span> = more sieves off: open the test. Limits are set per material on the Targets tab.</div>
+      <div class="muted" style="margin-bottom:8px">Key results compare each test with its target (the mix design): <span class="dv dv-ok">On target</span> · <span class="dv dv-watch">yellow</span> = close to the limit · <span class="dv dv-off">red</span> = over the limit · <span class="dv dv-drift">↗ drifting</span> = the last 3 tests all lean the same way. <span class="dv dv-more">+2</span> = more sieves off: open the test. Limits are set per material on the Targets &amp; Blank Worksheets tab.</div>
       ${latest.length ? `<table class="data-table"><thead><tr><th>Date sampled</th><th class="l">Material</th><th>Sample type</th><th>Location</th><th class="l">Key results</th><th>Status</th><th>By</th></tr></thead><tbody>
         ${latest.map(t => `<tr class="click" onclick="${open(t)}"><td>${fmtDate(t.date_sampled)}</td><td class="l">${matCell(t)}</td><td>${esc(t.sample_type)}</td><td>${esc(t.sample_location || '')}</td><td class="l kr">${keyResults(t)}</td><td>${statusBadge(t)}</td>
           <td>${esc(t.extra?.approval?.approved_by || t.extra?.worksheet?.tested_by || t.created_by || '')}</td></tr>`).join('')}
