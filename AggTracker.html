@@ -263,7 +263,7 @@ ul.since{margin:0 0 10px 18px;padding:0;font-size:13px;line-height:1.7}
 #wm-print{display:none}
 /* target status colours */
 .tst{display:inline-block;border:0;border-radius:10px;padding:3px 10px;font-size:11px;font-weight:700;font-family:inherit;white-space:nowrap}
-.tst-ok{background:#c6efce;color:#1a6b1a}.tst-old{background:#ffeb9c;color:#7d5a00}.tst-none{background:#ffc7ce;color:#9c0006}.tst-spec{background:#e9ecf1;color:#555}
+.tst-new{background:#1f3864;color:#fff}.tst-prev{background:#c6efce;color:#1a6b1a}.tst-old{background:#ffeb9c;color:#7d5a00}.tst-none{background:#ffc7ce;color:#9c0006}.tst-spec{background:#e9ecf1;color:#555}
 button.tst{cursor:pointer;text-align:left;white-space:normal}button.tst:hover{outline:2px solid #1f3864}
 .tst span{font-weight:400}
 .tst-card summary{cursor:pointer;color:#1f3864}.tst-card summary .tst{margin-left:8px}
@@ -1643,7 +1643,7 @@ function renderTargets() {
   const tg = targetsFor(m.id);
   const nextYear = new Date().getFullYear() + 1;
   const years = [...new Set([nextYear, nextYear - 1, ...tg.map(t => t.year)])].sort((a, b) => b - a);
-  const year = +ui.tgtYear || (new Date().getMonth() < 9 && !tg.some(t => t.year >= nextYear - 1) ? nextYear - 1 : years[0]);   // until October a missing target for this year comes first
+  const year = +ui.tgtYear || tgtSeason();
   const saved = tg.find(t => t.year === year);
   const cur = saved?.values || {};
   const basis = cur._basis;
@@ -1929,29 +1929,31 @@ async function saveTarget(year) {
 // ══════════════════════════════════════════════════════════════════════════════
 let wm = null;   // { material_id, year } — year '' = blank target column
 const hasTarget = t => Object.entries(t.values || {}).some(([k, v]) => !isNaN(+k) && typeof v === 'number');
-// Is there a target for this year? ok = yes (or next year's is already in) · old = only older ones · none · spec = granulars, which only have a specification
+// The target year being worked on: from October it is next year's, so the list shows what is still missing for the new season.
+function tgtSeason() { const d = new Date(); return d.getFullYear() + (d.getMonth() >= 9 ? 1 : 0); }
+// new = has the season's target · prev = has the year before · old = only older ones · none · spec = granulars, which only have a specification
 function tgtStatus(m) {
-  const y = new Date().getFullYear(), last = targetsFor(m.id).find(hasTarget);
-  if (last && last.year >= y) return { s: 'ok', year: last.year, txt: `${last.year} target` };
-  if (last) return { s: 'old', year: last.year, txt: `No ${y} target, last one is ${last.year}` };
+  const f = tgtSeason(), last = targetsFor(m.id).find(hasTarget);
+  if (last && last.year >= f) return { s: 'new', year: last.year, txt: `${last.year} target` };
+  if (last) return { s: last.year === f - 1 ? 'prev' : 'old', year: last.year, txt: `${last.year} target, no ${f} target yet` };
   return m.family === 'granular' ? { s: 'spec', txt: 'Specification only, no target' } : { s: 'none', txt: 'No target' };
 }
 function tgtChip(m) { const s = tgtStatus(m); return `<span class="tst tst-${s.s}">${esc(s.txt)}</span>`; }
 function tgtWarn(m) {
   const s = tgtStatus(m), y = new Date().getFullYear();
-  return s.s === 'old' ? `<div class="msg-warn"><b>No ${y} target for this material.</b> The last one saved is from ${s.year}.</div>`
+  return s.year < y ? `<div class="msg-warn"><b>No ${y} target for this material.</b> The last one saved is from ${s.year}.</div>`
     : s.s === 'none' ? '<div class="msg-err"><b>No target for this material.</b> None has ever been saved.</div>' : '';
 }
 function tgtGo(id) { ui.materialId = id; ui.tgtYear = ''; saveUi(); tgtPick = null; tgtMix = null; tgtLastFill = null; renderView(); window.scrollTo(0, 0); }
-function tgtOverview() {   // every active material by colour, the ones that need a target first
-  const y = new Date().getFullYear(), by = { none: [], old: [], ok: [], spec: [] };
+function tgtOverview() {   // every active material by colour: what is done for the season and what is still missing
+  const f = tgtSeason(), by = { new: [], prev: [], old: [], none: [], spec: [] };
   db.materials.filter(m => m.active !== false).forEach(m => by[tgtStatus(m).s].push(m));
-  const need = by.none.length + by.old.length;
-  const list = (s, title) => !by[s].length ? '' : `<div class="tst-h">${title}</div><div class="tst-list">${by[s].map(m =>
-    `<button class="tst tst-${s}" onclick="tgtGo('${esc(m.id)}')">${esc(m.name)} <span>${esc(m.source)}${s === 'old' ? ' · last ' + tgtStatus(m).year : ''}</span></button>`).join('')}</div>`;
-  return `<details class="card tst-card" ${ui.tgtList ? 'open' : ''} ontoggle="ui.tgtList=this.open;saveUi()"><summary><b>${need ? `${need} material${need > 1 ? 's' : ''} without a ${y} target` : `Every material has a ${y} target`}</b>
-      <span class="tst tst-none">${by.none.length} no target</span><span class="tst tst-old">${by.old.length} old target</span><span class="tst tst-ok">${by.ok.length} up to date</span></summary>
-    ${list('none', 'No target')}${list('old', 'Old target')}${list('ok', 'Up to date')}${list('spec', 'Granulars: specification only')}</details>`;
+  const need = by.prev.length + by.old.length + by.none.length, chip = (s, one, many) => `<span class="tst tst-${s}">${by[s].length} ${by[s].length === 1 ? one : many}</span>`;
+  const list = (s, title, empty) => !by[s].length && !empty ? '' : `<div class="tst-h">${title}</div><div class="tst-list">${by[s].map(m =>
+    `<button class="tst tst-${s}" onclick="tgtGo('${esc(m.id)}')">${esc(m.name)} <span>${esc(m.source)}${s === 'old' ? ' · last ' + tgtStatus(m).year : ''}</span></button>`).join('') || `<span class="muted">${empty}</span>`}</div>`;
+  return `<details class="card tst-card" ${ui.tgtList ? 'open' : ''} ontoggle="ui.tgtList=this.open;saveUi()"><summary><b>${need ? `${need} material${need > 1 ? 's' : ''} still need${need > 1 ? '' : 's'} a ${f} target` : `Every material has a ${f} target`}</b>
+      ${chip('new', `${f} target`, `${f} targets`)}${chip('prev', `${f - 1} target`, `${f - 1} targets`)}${chip('old', 'old target', 'old targets')}${chip('none', 'no target', 'no target')}</summary>
+    ${list('new', `${f} target`, 'None saved yet.')}${list('prev', `${f - 1} target, ${f} still missing`)}${list('old', `Old target, ${f} still missing`)}${list('none', `No target, ${f} still missing`)}${list('spec', 'Granulars: specification only')}</details>`;
 }
 
 function wmOpen(id) { wm = { material_id: id, year: null }; wmRender(); }
