@@ -240,6 +240,35 @@ ul.since{margin:0 0 10px 18px;padding:0;font-size:13px;line-height:1.7}
 .rpt-chart-title{text-align:center;font-weight:bold;font-size:10pt;margin:2pt 0 0}
 .rpt-ccil{height:.55in;width:1.1in;background-size:170%;background-position:center;background-repeat:no-repeat;margin-top:2pt}
 #ws-print,#sum-print{display:none}
+/* blank worksheet: positions in points, copied from the Worksheet tabs */
+.wm-page{position:relative;width:612pt;height:791pt;overflow:hidden;background:#fff;color:#000;font:8.5pt/1.2 Arial,Helvetica,sans-serif;box-sizing:border-box}
+.wm-page.wm-land{width:792pt;height:611pt}
+.wm-page *{box-sizing:border-box}
+.wm-t{position:absolute;display:flex;align-items:center}
+.wm-l{position:absolute;border-top:1pt solid #000}
+.wm-c{position:absolute;width:11pt;height:11pt;border:1pt solid #000}
+.wm-logo{position:absolute;background-repeat:no-repeat}
+.wm-tag{position:absolute;color:#0a2351;font-weight:bold;font-style:italic;font-size:10.5pt;line-height:15pt;text-align:center;white-space:nowrap}
+.wm-addr{position:absolute;color:#000080;font:bold 6.3pt/7.5pt "Times New Roman",Times,serif;white-space:nowrap}
+.wm-addr b{font-size:14pt;line-height:15pt;text-decoration:underline}
+.wm-title{position:absolute;border:1pt solid #000;display:flex;align-items:center;justify-content:center;text-align:center;font-size:17pt;font-weight:bold}
+.wm-tbl{position:absolute;border-collapse:collapse;table-layout:fixed}
+.wm-tbl td{border:1pt solid #000;padding:0 2pt;text-align:center;vertical-align:middle;font-size:8.5pt;line-height:11pt;color:#000}
+.wm-rap{background:#fff}
+.wm-tbl .wm-g{background:#d9d9d9;font-size:7.5pt}
+.wm-b{position:absolute;background:#fff;border:1pt solid #000;padding:6pt 9pt;display:flex;flex-direction:column;justify-content:space-evenly;font-size:7.5pt;white-space:pre}
+.wm-modal{width:min(1100px,100%)}
+.wm-view{overflow:auto;background:#e9ecf1;padding:18px;border-radius:10px}
+.wm-view .wm-page{margin:0 auto;box-shadow:0 2px 14px rgba(0,0,0,.15)}
+#wm-print{display:none}
+/* target status colours */
+.tst{display:inline-block;border:0;border-radius:10px;padding:3px 10px;font-size:11px;font-weight:700;font-family:inherit;white-space:nowrap}
+.tst-ok{background:#c6efce;color:#1a6b1a}.tst-old{background:#ffeb9c;color:#7d5a00}.tst-none{background:#ffc7ce;color:#9c0006}.tst-spec{background:#e9ecf1;color:#555}
+button.tst{cursor:pointer;text-align:left;white-space:normal}button.tst:hover{outline:2px solid #1f3864}
+.tst span{font-weight:400}
+.tst-card summary{cursor:pointer;color:#1f3864}.tst-card summary .tst{margin-left:8px}
+.tst-h{font-size:11px;font-weight:700;color:#666;margin:12px 0 6px}
+.tst-list{display:flex;flex-wrap:wrap;gap:6px}
 .wsp .rpt-left{width:3.55in}
 .wsp .rpt-left td.k{width:1.75in}
 .wsp .rpt-tbl td:first-child{font-weight:bold}
@@ -267,6 +296,8 @@ ul.since{margin:0 0 10px 18px;padding:0;font-size:13px;line-height:1.7}
 .sum-trend .muted{font-size:7.5pt}
 @page trend{size:letter;margin:.45in}
 @media print{
+  body.print-wm #app-root,body.print-wm #modal-root,body.print-wm #sum-print{display:none!important}
+  body.print-wm #wm-print{display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.print-sum #app-root,body.print-sum #modal-root{display:none!important}
   body.print-sum #sum-print{display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .sum-trend{page:trend;break-before:page;width:auto;min-height:0;padding:0}
@@ -334,6 +365,7 @@ ul.since{margin:0 0 10px 18px;padding:0;font-size:13px;line-height:1.7}
 </div>
 <div id="modal-root"></div>
 <div id="sum-print"></div>
+<div id="wm-print"></div>
 
 <script>
 // ── SUPABASE CONFIG (same project as HMATracker) ───────────────────────────────
@@ -1308,7 +1340,9 @@ function renderWorksheet() {
         <option value="rap" ${rap ? 'selected' : ''}>RAP — extraction, then sieved</option></select></div>
       <button class="btn" onclick="wsReset()">New test</button>
       <button class="btn" onclick="window.print()">Print</button>
+      <button class="btn" onclick="wmOpen('${esc(m.id)}')">Blank worksheet</button>
     </div>
+    ${tgtWarn(m)}
   </div>
   <div id="ws-print"></div>
   <div class="card" id="ws-root">
@@ -1608,8 +1642,8 @@ function renderTargets() {
   const m = ensureMaterial(); if (!m) return emptyState();
   const tg = targetsFor(m.id);
   const nextYear = new Date().getFullYear() + 1;
-  const years = [...new Set([nextYear, ...tg.map(t => t.year)])].sort((a, b) => b - a);
-  const year = +ui.tgtYear || years[0];
+  const years = [...new Set([nextYear, nextYear - 1, ...tg.map(t => t.year)])].sort((a, b) => b - a);
+  const year = +ui.tgtYear || (new Date().getMonth() < 9 && !tg.some(t => t.year >= nextYear - 1) ? nextYear - 1 : years[0]);   // until October a missing target for this year comes first
   const saved = tg.find(t => t.year === year);
   const cur = saved?.values || {};
   const basis = cur._basis;
@@ -1626,11 +1660,13 @@ function renderTargets() {
   const src = tgtSource(m, year), dis = isViewOnly() ? 'disabled' : '';
   const two = mixUsed(m, 2), names = ds => ds.map(mixName).join(' and ');
   const opt = (id, on, body) => `<div class="tgt-opt ${src === id ? 'on' : ''} ${on ? '' : 'off'}" data-src="${id}"><label><input type="radio" name="tgt-src" ${src === id ? 'checked' : ''} ${on ? dis : 'disabled'} onclick="tgtSet('${id}')">`+body+'</div>';
-  return `<div class="card">
+  return `${tgtOverview()}<div class="card">
     <div class="mat-bar">
       ${materialSelect('tgt-mat', m.id, 'tgtChange')}
       <div class="form-group"><label>Target year</label><select id="tgt-year" onchange="tgtPick=null;tgtChange()">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+      <button class="btn" onclick="wmOpen('${esc(m.id)}')">Blank worksheet</button>${tgtWarn(m) ? '' : tgtChip(m)}
     </div>
+    ${tgtWarn(m)}
     <div class="section-title">${year} target — ${esc(m.name)}</div>
     ${isViewOnly() ? '' : `<div class="info-note">Pick where the ${year} target comes from. The target boxes at the bottom fill in. Adjust if needed, then save.</div>`}
     <div class="tgt-src">
@@ -1651,7 +1687,6 @@ function renderTargets() {
   <div class="card"><div class="section-title">Target history</div>
     ${compare.length ? `<div class="data-wrap"><table class="data-table"><tr><th>Sieve / property</th>${compare.map(t => `<th>${t.year}</th>`).join('')}</tr>
       ${keys.map(k => `<tr><td class="l">${esc(keyLabel(m, k))}</td>${compare.map(t => `<td>${esc(tgtFmt(k, t.values?.[k]))}</td>`).join('')}</tr>`).join('')}</table></div>` : '<div class="muted">No targets saved for this material yet.</div>'}
-    ${renderMixDesigns(m)}
   </div>`;
 }
 
@@ -1762,11 +1797,10 @@ function mixByYear(m) {
   return Object.values(by).sort((a, b) => b.year - a.year);
 }
 
-// ── Mix design gradations (from the Excel "Mix Design Gradations" tables; Mark adds new ones each year) ──
+// ── Mix design gradations from the Excel "Mix Design Gradations" tables: not shown, used for years without a tagged sample ──
 // Stored with the material in agg_materials.report_cfg.mix_designs = [{id, lab, year, date, note, values}]
 let tgtMix = null;        // { material_id, target_year, n: 1 | 2 } — use the latest design, or the last two
 let tgtLastFill = null;   // 'mix' | 'tests' — what filled the target boxes last (saved as the target's basis)
-let mixEditing = null;
 function mixYear(d) { return parseInt(String(d.year)) || 0; }
 function mixDesigns(m) {   // oldest → newest
   return (m.report_cfg?.mix_designs || []).map((d, i) => [d, i]).sort((a, b) =>
@@ -1784,43 +1818,6 @@ function mixAvg(m, keys) {
   keys.forEach(k => { const v = ds.map(d => d.values?.[k]).filter(x => typeof x === 'number'); if (v.length) out[k] = v.reduce((a, b) => a + b, 0) / v.length; });
   return { out, n: ds.length, ds };
 }
-function renderMixDesigns(m) {   // every gradation copied from the spreadsheets or added by hand, folded away under the target history
-  const ds = mixDesigns(m), edit = canApprove() && !isViewOnly();
-  if (!ds.length && !edit) return '';
-  const shown = tgtKeys(m).filter(k => k !== 'moisture' && ds.some(d => typeof d.values?.[k] === 'number'));
-  return `<details style="margin-top:16px"><summary style="cursor:pointer;font-weight:700;color:#1f3864">Mix design gradations from the spreadsheets (${ds.length})</summary>
-    <div class="muted" style="margin:8px 0">Kept as history. The target uses the tagged mix design sample from Test Records; these are only used for years without one. A design added by hand is used instead of that year's sample.</div>
-    ${ds.length ? `<div class="data-wrap"><table class="data-table"><thead><tr><th>Lab</th><th>Year</th>${shown.map(k => `<th>${esc(keyLabel(m, k))}</th>`).join('')}${edit ? '<th></th>' : ''}</tr></thead><tbody>
-      ${ds.slice().reverse().map(d => `<tr><td>${esc(d.lab)}${d.note ? ` <span class="muted">(${esc(d.note)})</span>` : ''}</td><td>${esc(d.year)}</td>
-        ${shown.map(k => `<td>${typeof d.values?.[k] === 'number' ? roundUp(d.values[k], tgtDec(k)) : ''}</td>`).join('')}
-        ${edit ? `<td><button class="btn btn-sm" onclick="mixOpen('${esc(d.id)}')">Edit</button></td>` : ''}</tr>`).join('')}
-    </tbody></table></div>` : ''}
-    ${edit ? `<div class="row" style="margin-top:10px"><button class="btn btn-sm" onclick="mixOpen(null)">+ Add mix design</button></div>` : ''}</details>`;
-}
-function mixOpen(id) {
-  const m = matById(ui.materialId);
-  const d = id ? mixDesigns(m).find(x => x.id === id) : null;
-  mixEditing = d ? JSON.parse(JSON.stringify(d)) : { id: null, lab: 'Capital', year: String(new Date().getFullYear() + 1), date: '', note: '', values: {} };
-  const all = [...new Set([...tgtKeys(m).filter(k => k !== 'moisture'), ...Object.keys(mixEditing.values)])];
-  const keys = [...all.filter(k => !isNaN(+k)).sort((a, b) => b - a), ...all.filter(k => isNaN(+k))];   // sieves (largest first), then properties
-  document.getElementById('modal-root').innerHTML = `<div class="modal-bg"><div class="modal">
-    <div class="section-title">${d ? 'Edit' : 'Add'} mix design — ${esc(m.name)}</div>
-    <div class="form-grid">
-      <div class="form-group"><label>Lab</label><input id="md-lab" value="${esc(mixEditing.lab)}" placeholder="Capital, CTA, DBA…"></div>
-      <div class="form-group"><label>Mix design year</label><input id="md-year" value="${esc(mixEditing.year)}"></div>
-      <div class="form-group"><label>Date</label><input type="date" id="md-date" value="${esc(mixEditing.date || '')}"></div>
-      <div class="form-group"><label>Note</label><input id="md-note" value="${esc(mixEditing.note || '')}"></div>
-    </div>
-    <div class="section-title" style="margin-top:8px">% Passing and properties</div>
-    <div class="vals-grid">${keys.map(k => `<div class="form-group"><label>${esc(keyLabel(m, k))}</label><input type="number" step="any" class="md-val" data-k="${k}" value="${mixEditing.values[k] ?? ''}"></div>`).join('')}</div>
-    <div id="md-msg"></div>
-    <div class="row" style="margin-top:14px">
-      <button class="btn btn-primary" onclick="mixSave()">Save</button>
-      <button class="btn" onclick="closeModal()">Cancel</button>
-      ${d ? `<button class="btn btn-danger" style="margin-left:auto" onclick="mixDelete()">Delete</button>` : ''}
-    </div></div></div>`;
-}
-async function mixWrite(m, list) { return cfgWrite(m, { mix_designs: list }); }
 async function cfgWrite(m, patch) {
   const cfg = Object.assign({}, m.report_cfg || {}, patch);
   const { data, error } = await _db.from('agg_materials').update({ report_cfg: cfg, updated_by: currentUser.name, updated_at: new Date().toISOString() }).eq('id', m.id).select();
@@ -1828,30 +1825,6 @@ async function cfgWrite(m, patch) {
   Object.assign(m, data[0]);
   return null;
 }
-async function mixSave() {
-  const m = matById(ui.materialId);
-  const g = id => document.getElementById(id).value.trim();
-  const vals = Object.assign({}, mixEditing.values);
-  document.querySelectorAll('.md-val').forEach(i => { if (i.value === '') delete vals[i.dataset.k]; else vals[i.dataset.k] = +i.value; });
-  const errs = [];
-  if (!g('md-year')) errs.push('Year is required.');
-  if (Object.entries(vals).some(([k, v]) => !isNaN(+k) && (v < 0 || v > 100))) errs.push('% passing must be 0–100.');
-  if (Object.keys(vals).filter(k => !isNaN(+k)).length < 3) errs.push('Enter the % passing for the sieves.');
-  if (errs.length) { document.getElementById('md-msg').innerHTML = `<div class="msg-err">${errs.join('<br>')}</div>`; return; }
-  const rec = { id: mixEditing.id || ('d' + Date.now()), lab: g('md-lab'), year: g('md-year'), date: g('md-date') || null, note: g('md-note'), values: vals };
-  const list = mixDesigns(m).filter(x => x.id !== rec.id).concat(rec);
-  const err = await mixWrite(m, list);
-  if (err) { document.getElementById('md-msg').innerHTML = `<div class="msg-err">${esc(err)}</div>`; return; }
-  closeModal(); renderView();
-}
-async function mixDelete() {
-  if (!confirm('Delete this mix design? This cannot be undone.')) return;
-  const m = matById(ui.materialId);
-  const err = await mixWrite(m, mixDesigns(m).filter(x => x.id !== mixEditing.id));
-  if (err) { document.getElementById('md-msg').innerHTML = `<div class="msg-err">${esc(err)}</div>`; return; }
-  closeModal(); renderView();
-}
-
 // ── Drift limits card: ± allowed from the target, per sieve. History column = 2 × standard deviation of last year's tests. ──
 function limHistory(m, year, type) {
   const tests = testsFor(m.id).filter(t => t.sample_type === type && String(t.date_sampled).startsWith(String(year)));
@@ -1948,6 +1921,180 @@ async function saveTarget(year) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
+// BLANK WORKSHEET (the paper form for the bench, same layout as the "Worksheet" tab of the spreadsheets)
+// Stone, chip and sand: portrait, sieve table + grading chart. Granular and RAP: landscape, full-page chart.
+// The wording of each material (minimum masses, footnotes, specification column…) is in agg_materials.report_cfg.worksheet,
+// loaded with the Import tab; without it wmCfg builds the same form from the report layout. The target always comes from agg_targets.
+// All positions are in points (612 × 792 page).
+// ══════════════════════════════════════════════════════════════════════════════
+let wm = null;   // { material_id, year } — year '' = blank target column
+const hasTarget = t => Object.entries(t.values || {}).some(([k, v]) => !isNaN(+k) && typeof v === 'number');
+// Is there a target for this year? ok = yes (or next year's is already in) · old = only older ones · none · spec = granulars, which only have a specification
+function tgtStatus(m) {
+  const y = new Date().getFullYear(), last = targetsFor(m.id).find(hasTarget);
+  if (last && last.year >= y) return { s: 'ok', year: last.year, txt: `${last.year} target` };
+  if (last) return { s: 'old', year: last.year, txt: `No ${y} target, last one is ${last.year}` };
+  return m.family === 'granular' ? { s: 'spec', txt: 'Specification only, no target' } : { s: 'none', txt: 'No target' };
+}
+function tgtChip(m) { const s = tgtStatus(m); return `<span class="tst tst-${s.s}">${esc(s.txt)}</span>`; }
+function tgtWarn(m) {
+  const s = tgtStatus(m), y = new Date().getFullYear();
+  return s.s === 'old' ? `<div class="msg-warn"><b>No ${y} target for this material.</b> The last one saved is from ${s.year}.</div>`
+    : s.s === 'none' ? '<div class="msg-err"><b>No target for this material.</b> None has ever been saved.</div>' : '';
+}
+function tgtGo(id) { ui.materialId = id; ui.tgtYear = ''; saveUi(); tgtPick = null; tgtMix = null; tgtLastFill = null; renderView(); window.scrollTo(0, 0); }
+function tgtOverview() {   // every active material by colour, the ones that need a target first
+  const y = new Date().getFullYear(), by = { none: [], old: [], ok: [], spec: [] };
+  db.materials.filter(m => m.active !== false).forEach(m => by[tgtStatus(m).s].push(m));
+  const need = by.none.length + by.old.length;
+  const list = (s, title) => !by[s].length ? '' : `<div class="tst-h">${title}</div><div class="tst-list">${by[s].map(m =>
+    `<button class="tst tst-${s}" onclick="tgtGo('${esc(m.id)}')">${esc(m.name)} <span>${esc(m.source)}${s === 'old' ? ' · last ' + tgtStatus(m).year : ''}</span></button>`).join('')}</div>`;
+  return `<details class="card tst-card" ${ui.tgtList ? 'open' : ''} ontoggle="ui.tgtList=this.open;saveUi()"><summary><b>${need ? `${need} material${need > 1 ? 's' : ''} without a ${y} target` : `Every material has a ${y} target`}</b>
+      <span class="tst tst-none">${by.none.length} no target</span><span class="tst tst-old">${by.old.length} old target</span><span class="tst tst-ok">${by.ok.length} up to date</span></summary>
+    ${list('none', 'No target')}${list('old', 'Old target')}${list('ok', 'Up to date')}${list('spec', 'Granulars: specification only')}</details>`;
+}
+
+function wmOpen(id) { wm = { material_id: id, year: null }; wmRender(); }
+function wmChange() { wm = { material_id: document.getElementById('wm-mat').value, year: null }; wmRender(); }
+function wmRender() {
+  const m = matById(wm.material_id), tgs = targetsFor(m.id).filter(hasTarget);
+  if (wm.year === null) wm.year = tgs[0]?.year ?? '';   // the latest target
+  const land = wmCfg(m).kind === 'chart', y = new Date().getFullYear(), late = wm.year !== '' && wm.year < y && tgs[0].year >= y;
+  document.getElementById('modal-root').innerHTML = `<div class="modal-bg"><div class="modal wm-modal" id="wm-root">
+    <style>@media print{@page{size:${land ? '11in 8.5in' : '8.5in 11in'};margin:0}}</style>
+    <div class="section-title">Blank worksheet</div>
+    <div class="mat-bar">${materialSelect('wm-mat', m.id, 'wmChange')}
+      <div class="form-group"><label>Target</label><select onchange="wm.year=this.value&&+this.value;wmRender()">${tgs.map((t, i) => `<option value="${t.year}" ${t.year === wm.year ? 'selected' : ''}>${t.year}${i ? '' : ' (latest)'}</option>`).join('')}<option value="" ${wm.year === '' ? 'selected' : ''}>Leave blank</option></select></div>
+      <button class="btn btn-primary" onclick="window.print()">Print</button><button class="btn" onclick="closeModal()">Close</button></div>
+    ${tgtWarn(m)}${late ? `<div class="msg-warn">You picked the ${wm.year} target. The latest is ${tgs[0].year}.</div>` : ''}
+    <div class="wm-view">${wmPage(m, wm.year)}</div></div></div>`;
+}
+window.addEventListener('beforeprint', () => {
+  const on = !!document.getElementById('wm-root');
+  document.body.classList.toggle('print-wm', on);
+  document.getElementById('wm-print').innerHTML = on ? wmPage(matById(wm.material_id), wm.year) : '';
+});
+window.addEventListener('afterprint', () => { document.body.classList.remove('print-wm'); document.getElementById('wm-print').innerHTML = ''; });
+
+const WM_STONE = [4.75, 6.7, 9.5, 13.2, 16, 19, 26.5], WM_FINE = [0.075, 0.15, 0.3, 0.6, 1.18, 2.36, ...WM_STONE], WM_WIDE = [0.075, 0.15, 0.3, 0.6, 1.18, 2.36, 4.75, 9.5, 13.2, 16, 19, 26.5, 37.5, 53, 63, 75, 106, 150];
+const wmSpec = m => Object.fromEntries((reportCfg(m, 'Production')?.rows || []).map(r => [r.key, r]));
+function wmCfg(m) {
+  const left = Object.values(m.report_cfg?.reports || {})[0]?.left || {}, spec = wmSpec(m), sv = (m.sieves || []).slice().sort((a, b) => b - a), has = p => (m.props || []).includes(p);
+  const foot = [left.Specification?.[0], left.Requirement?.[0]].filter(Boolean).join(' - ');
+  let d;
+  if (m.family === 'granular' || m.family === 'rap') {
+    const rap = m.family === 'rap';
+    d = { kind: 'chart', title: rap ? 'Hot Mix Asphalt Gradation Chart' : 'Grain Size Analysis', f4: rap ? ['COMMENTS:'] : ['JOB NAME:', 'JOB NO.:'], no: 'LABORATORY SAMPLE NO.:', foot, grid: WM_WIDE, ax: [0.05, 150, 'log'],
+      checks: rap ? [['PRODUCTION', 'INTO STOCKPILE', 'OUT OF STOCKPILE', 'STOCKPILE'], ['ROTAREX', 'IGNITION OVEN']] : [['PRODUCTION SAMPLE', 'STOCKPILE SAMPLE', 'FIELD SAMPLE'], ['SHIPPING SAMPLE']],
+      rows: rap ? [...sv, 'ac', 'crushed'].map(k => [k]) : null, tbl: rap ? [0.737, 0.952, 0.342, 0.845] : null };
+  } else {
+    const stone = wsDefaultMethod(m) === 'stone', sign = ['SAMPLED _________       TESTED _________', 'REVIEWED _________'];
+    d = { kind: 'sieve', foot, wd: true, hh: 39, spec_title: 'SPECIFICATION', rows: sv.map(k => [k, spec[k]?.spec || '']), note: (reportCfg(m)?.footnotes || []).map(x => x.replace(/ {3,}/g, '\n')).join('\n'), pan: stone ? ['', '% LOSS (< 0.3%)'] : ['% LOSS (< 0.3%)', ''],
+      cols: stone ? ['INDIVIDUAL MASS RETAINED', 'CUMULATIVE MASS RETAINED', '% PASSING'] : ['CUMULATIVE MASS RETAINED', '% RETAINED', '% PASSING'], loss: stone ? 'LOSS BY WASHING (LS-601)' : '',
+      left: stone ? [[0, 'MASS WITH MOISTURE', 19.5], [39, 'g'], [58.5, 'DRY MASS', 19.5], [97.5, 'g'], [117, 'DRY MASS (WASH PASS)', 19.5], [156, 'g'], [175.5, 'DRY MASS AFTER WASHING', 19.5], [214.5, 'g']]
+        : [[0, 'MASS WITH MOISTURE', 39], [58.5, 'g'], [78, 'DRY MASS BEFORE WASHING', 39], [136.5, 'g'], [156, 'DRY MASS AFTER WASHING', 39], [214.5, 'g']],
+      box: [0.609, 0.946, 0.414, 0.865], lines: [has('crushed') ? '% CRUSHED ____________' : '', has('crushed2f') ? '% 2-FACE CRUSHED ____________' : '', '% MOISTURE ___________', has('fm') && !stone ? 'FM ________' : '', ...sign].filter(Boolean),
+      grid: stone ? WM_STONE : WM_FINE, ax: stone ? [3.162, 37.5, 'log'] : [0.05, 50, 'log'] };
+  }
+  return Object.assign(d, m.report_cfg?.worksheet || {});
+}
+// The FM range on the form is the FM target ± a fixed amount (0.1 or 0.2), so it moves with the target.
+function wmFm(txt, fm) {
+  return txt.replace(/([\d.]+) - ([\d.]+)/, (all, a, b) => {
+    if (typeof fm !== 'number') return fm || all;
+    const mid = +roundUp(fm, 1), half = (b - a) / 2; return `${roundUp(mid - half, 1)} - ${roundUp(mid + half, 1)}`; });
+}
+const wmTop = { 0.075: '#200', 0.15: '#100', 0.3: '#50', 0.6: '#30', 1.18: '#16', 2.36: '#8', 4.75: '#4', 6.7: '0.265"', 9.5: '3/8"', 12.5: '1/2"', 13.2: '0.53"', 16: '5/8"', 19: '3/4"', 25: '1"', 26.5: '1.06"', 37.5: '1 1/2"', 50: '2"', 53: '2.12"', 63: '2 1/2"', 75: '3"', 106: '4.24"', 150: '6"' };
+function wmLab(k) { const n = +k; return isNaN(n) ? k : n < 1 ? n.toFixed(3) : Number.isInteger(n) ? n.toFixed(1) : String(k); }
+function wmTxt(x, y, w, h, t, css, cls) { return `<div class="wm-t ${cls || ''}" style="left:${x}pt;top:${y}pt;width:${w}pt;height:${h}pt;${css || ''}"><span>${esc(t)}</span></div>`; }
+function wmLine(x, y, w) { return `<div class="wm-l" style="left:${x}pt;top:${y}pt;width:${w}pt"></div>`; }
+function wmCheck(x, y) { return `<div class="wm-c" style="left:${x}pt;top:${y}pt"></div>`; }
+function wmChecks(x0, x1, y, list, n) {   // label + box, spread over n columns
+  const w = (x1 - x0) / n;
+  return list.map((t, i) => wmTxt(x0 + i * w, y, w - 15, 11, t, 'font-size:6pt;justify-content:flex-end;white-space:nowrap') + wmCheck(x0 + (i + 1) * w - 12, y)
+    + (t === 'OUT OF STOCKPILE' ? wmTxt(x0 + i * w, y + 9, w - 15, 9, '(SHIPPING)', 'font-size:6pt;justify-content:center') : '')).join('');
+}
+function wmChart(x, y, w, h, c, specs, target, land) {   // heavy grid with a line every 2 %, drawn to be read and plotted on by hand
+  const [lo, hi, kind] = c.ax, f = s => kind === 'pow' ? Math.pow(s, 0.45) : Math.log10(s), a = f(lo || 0), b = f(hi);
+  const l = 50, r = w - 8, t = 22, bt = h - 38, X = s => l + (f(+s) - a) / (b - a) * (r - l), Y = p => bt - p / 100 * (bt - t);
+  const inside = s => +s >= (lo || 0) && +s <= hi * 1.001;
+  let g = '';
+  for (let p = 0; p <= 100; p += 2) g += `<line x1="${l}" y1="${Y(p)}" x2="${r}" y2="${Y(p)}" stroke-width=".8"/>` + (p % 10 ? '' : `<text x="${l - 6}" y="${Y(p) + 2.5}" text-anchor="end">${p}</text>`);
+  let px = -99, up = false;
+  c.grid.filter(inside).forEach(s => {
+    const sx = X(s); up = sx - px < 19 && !up; px = sx;   // labels too close together: every second one is set higher
+    g += `<line x1="${sx}" y1="${t}" x2="${sx}" y2="${bt + 5}" stroke-width=".9"/><text x="${sx}" y="${t - (up ? 13 : 5)}" text-anchor="middle">${esc(wmTop[+s] || '')}</text>
+      <text transform="translate(${sx + 2.5},${bt + 8}) rotate(-90)" text-anchor="end">${wmLab(s)}</text>`;
+  });
+  g += `<rect x="${l}" y="${t}" width="${r - l}" height="${bt - t}" fill="none" stroke-width="1"/>`;
+  const line = (o, dash) => { const p = Object.keys(o).filter(inside).sort((m, n) => m - n).map(s => `${X(s).toFixed(1)},${Y(o[s]).toFixed(1)}`); return p.length > 1 ? `<polyline points="${p.join(' ')}" fill="none" stroke-width="1.4" ${dash ? 'stroke-dasharray="8 4"' : ''}/>` : ''; };
+  const mn = {}, mx = {}; Object.entries(specs).forEach(([k, s]) => { mn[k] = s.min; mx[k] = s.max; });
+  g += line(mn) + line(mx) + line(target, true);
+  g += `<text transform="translate(16,${(t + bt) / 2}) rotate(-90)" text-anchor="middle" font-weight="bold" font-size="8">PERCENT PASSING (%)</text><text x="${(l + r) / 2}" y="${h - 3}" text-anchor="middle" font-weight="bold" font-size="8">SIEVE SIZE (mm)</text>`;
+  return `<svg style="position:absolute;left:${x}pt;top:${y}pt;width:${w}pt;height:${h}pt" viewBox="0 0 ${w} ${h}" font-family="Arial,Helvetica,sans-serif" font-size="7" stroke="#000"><style>.wm-page text{stroke:none}</style>${g}</svg>`;
+}
+function wmBox(x, y, w, h, bx, lines, fm) {   // a box on the right grows to the left when its text is long
+  const pw = w > 600 ? 792 : 612;
+  return `<div class="wm-b" style="${bx[1] > 0.8 ? `right:${pw - x - bx[1] * w}pt` : `left:${x + Math.max(bx[0] * w, 54)}pt`};top:${y + bx[2] * h}pt;min-width:${(bx[1] - bx[0]) * w}pt;height:${(bx[3] - bx[2]) * h}pt">${lines.map(s => `<div>${esc(/FM/.test(s) ? wmFm(s, fm) : s)}</div>`).join('')}</div>`;
+}
+function wmPage(m, year) {
+  const c = wmCfg(m), t = targetsFor(m.id).find(x => x.year === year), v = t?.values || {}, land = c.kind === 'chart';
+  const val = k => typeof v[k] === 'number' ? roundUp(v[k], k === 'ac' ? 2 : k === 'crushed' ? 0 : 1) : v[k] ?? '';   // one decimal, as on the spreadsheets
+  const line = {}, specs = {}, head = t ? `${year} TARGET` : 'TARGET';
+  Object.keys(v).forEach(k => { if (!isNaN(+k) && typeof v[k] === 'number' && (!c.rows || c.rows.some(r => r[0] === k))) line[k] = v[k]; });   // only the sieves on the form
+  (land ? Object.values(wmSpec(m)).map(r => [r.key, r.spec]) : c.rows).forEach(([k, s]) => { const p = parseSpec(s); if (p && !isNaN(+k)) specs[k] = p; });
+  // date at the bottom right: when this version of the form was last changed (a new target is a new version)
+  const [uy, um, ud] = String(t?.updated_at || '').slice(0, 10).split('-');
+  const stamp = !t || (c.rev && String(c.ty || '').includes(year)) ? c.rev || '' : ud ? `${ud}-${MON[um - 1]}-${uy}` : '';
+  const logo = (x, y, s) => `<div class="wm-logo" style="left:${x}pt;top:${y}pt;width:${s}pt;height:${s}pt;background-image:url('${CAPITAL_LOGO}');background-size:${s * 658 / 372}pt auto;background-position:${-s * 138 / 372}pt ${-s * 68 / 372}pt"></div>`;
+  let h = '';
+  if (land) {
+    const L = 21, R = 771, cy = 172, ch = 420, two = c.f4.length > 1;
+    h += logo(L, 13, 68) + `<div class="wm-addr" style="left:97pt;top:28pt"><b>CAPITAL PAVING INC.</b><br>P.O. BOX 815, GUELPH, ONTARIO, N1H 6L8<br>TEL. (519) 822-4511 &nbsp; FAX (519) 822-1454</div>`
+      + `<div class="wm-title" style="left:293pt;top:14pt;width:478pt;height:65pt">${esc(c.title)}${m.family === 'granular' ? '<br>' + esc(m.name) : ''}</div>`;
+    [['MIX TYPE:', m.name], ['SUPPLIER:', m.supplier], ['SOURCE:', m.source], [c.f4[0], '']].forEach(([a, b], i) => {
+      const y = 104 + i * 19, x = c.f4[0].length > 11 && i === 3 ? 118 : 83;
+      h += wmTxt(L, y - 13, 100, 13, a) + wmTxt(86, y - 13, 330, 13, b, 'font-weight:bold;font-size:9.5pt') + wmLine(x, y, (two && i === 3 ? 262 : 413) - x);
+    });
+    if (two) h += wmTxt(271, 148, 45, 13, c.f4[1]) + wmLine(314, 161, 99);
+    h += wmTxt(496, 91, 130, 13, 'DATE SAMPLED:') + wmLine(628, 104, R - 628) + wmTxt(496, 110, 132, 13, c.no) + wmLine(628, 123, R - 628);
+    const n = Math.max(...c.checks.map(r => r.length)); h += wmChecks(430, R, 130, c.checks[0], n) + wmChecks(430, R, 152, c.checks[1], n);
+    h += wmChart(L, cy, R - L, ch, c, specs, line, true);
+    if (c.rows) {
+      const b = c.tbl || [0.737, 0.952, 0.342, 0.845], rh = (b[3] - b[2]) * ch / (c.rows.length + 2);
+      h += `<table class="wm-tbl wm-rap" style="left:${L + b[0] * (R - L)}pt;top:${cy + b[2] * ch}pt;width:${(b[1] - b[0]) * (R - L)}pt"><tr style="height:${rh}pt"><td rowspan="2">SIEVE SIZE</td><td colspan="2">% PASSING</td></tr><tr style="height:${rh}pt"><td>SAMPLE</td><td style="font-size:7pt;white-space:nowrap">${head}</td></tr>
+        ${c.rows.map(([k]) => `<tr style="height:${rh}pt"><td>${{ ac: '% A/C', crushed: '% Crushed' }[k] || wmLab(k)}</td><td></td><td>${esc(val(k))}</td></tr>`).join('')}</table>`;
+    }
+    if (c.lines) h += wmBox(L, cy, R - L, ch, c.box, c.lines, v.fm);
+    h += wmTxt(54, 594, 400, 9, c.foot, 'font-size:6pt') + wmTxt(600, 594, 138, 9, stamp, 'font-size:6pt;justify-content:flex-end');
+  } else {
+    const L = 20.5, R = 591.5, z = 0.98, top = 162, col = [152, 202, 280, 358, 436, 514, R], rh = 19.5 * z, hh = c.hh * z;
+    h += logo(L, 16, 70) + `<div class="wm-tag" style="left:95pt;top:36pt">Quality Construction<br>by Quality People</div><div class="wm-title" style="left:236pt;top:15.5pt;width:355.5pt;height:64.5pt">Aggregate Sieve Analysis</div>`;
+    [['MATERIAL TYPE:', m.name], ['SUPPLIER:', m.supplier], ['SOURCE:', m.source]].forEach(([a, b], i) => { const y = 106 + i * 20.7; h += wmTxt(L + 2, y - 13, 96, 13, a) + wmTxt(123, y - 13, 180, 13, b, 'font-weight:bold;font-size:9.5pt;white-space:nowrap') + wmLine(121, y, 159); });
+    if (c.wd) h += ['DRYSCREENED', 'WASHED'].map((s, i) => wmTxt(230, 85.5 + i * 10.5, 85, 10.5, s, 'font-size:7pt;justify-content:flex-end') + `<div class="wm-c" style="left:320pt;top:${85.5 + i * 10.5}pt;width:14pt;height:10.5pt"></div>`).join('');
+    h += wmTxt(336, 93, 96, 13, 'DATE SAMPLED:', 'justify-content:flex-end') + wmLine(437, 106, R - 437) + wmTxt(336, 113.7, 96, 13, 'SAMPLE LOCATION:', 'justify-content:flex-end') + wmLine(437, 126.7, R - 437);
+    h += wmChecks(284, R, 137, ['PRODUCTION', 'INTO STOCKPILE', 'OUT OF STOCKPILE', 'STOCKPILE'], 4);
+    c.left.forEach(([y, s, lh]) => {
+      const yy = top + y * z;
+      if (s === 'g') h += wmLine(L, yy, 98.5) + wmTxt(121, yy - 12, 10, 12, 'g', 'font-size:10pt');
+      else if (s[0] === '(') h += wmTxt(L, yy, 98.5, lh * z, s, 'justify-content:center');
+      else h += wmTxt(L + 2, yy, lh > 30 && s.length > 20 ? 100 : 130, lh * z, s, lh > 30 ? '' : 'align-items:flex-end');
+    });
+    const td = (s, x) => `<td ${x || ''}>${esc(s)}</td>`, pan = s => td(/FM/.test(s) ? wmFm(s, v.fm) : s, /%/.test(s) ? 'class="wm-g"' : 'style="font-size:7.5pt"');
+    h += `<table class="wm-tbl" style="left:${col[0]}pt;top:${top}pt;width:${R - col[0]}pt"><colgroup>${col.slice(0, 6).map((x, i) => `<col style="width:${col[i + 1] - x}pt">`).join('')}</colgroup>
+      <tr style="height:${hh}pt">${['SIEVE SIZE', ...c.cols, head, c.spec_title].map(s => td(s)).join('')}</tr>
+      ${c.rows.map(([k, s]) => `<tr style="height:${rh}pt">${td(wmLab(k))}${c.loss && k === '0.075' ? td(c.loss, 'colspan="2" style="font-size:7.5pt"') + td('') : td('') + td('') + td('')}${td(val(k))}${td(s)}</tr>`).join('')}
+      <tr style="height:${rh}pt">${td('PAN', 'style="font-size:7.5pt"')}${td('')}${td('')}${td('')}${pan(c.pan[0])}${pan(c.pan[1])}</tr></table>`;
+    const end = top + hh + (c.rows.length + 1) * rh, note = c.note ? c.note.split('\n').reduce((n, s) => n + Math.ceil(s.length / 150), 0) : 0;
+    if (note) h += wmTxt(col[0] + 2, end + 3, R - col[0] - 4, note * 7.5, c.note, 'font-size:6pt;white-space:pre-line;align-items:flex-start;line-height:7.5pt');
+    const cy = end + 6 + note * 7.5, ch = 768 - cy;
+    h += wmChart(L, cy, R - L, ch, c, specs, line, false) + wmBox(L, cy, R - L, ch, c.box, c.lines, v.fm);
+    h += wmTxt(54, 771, 350, 9, c.foot, 'font-size:6pt') + wmTxt(420, 771, 136, 9, stamp, 'font-size:6pt;justify-content:flex-end');
+  }
+  return `<div class="wm-page ${land ? 'wm-land' : ''}">${h}</div>`;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
 // IMPORT (loads the JSON export made from the Excel files; safe to run again)
 // ══════════════════════════════════════════════════════════════════════════════
 let importData = null;
@@ -1955,14 +2102,14 @@ function renderImport() {
   if (isViewOnly()) return `<div class="card"><div class="muted">Import is not available for view-only users.</div></div>`;
   return `<div class="card">
     <div class="section-title">Import spreadsheet history</div>
-    <div class="info-note">Pick the <b>agg_import_*.json</b> file. Tests already in the database are skipped, so running the same or a newer export again only adds the new tests. Materials and targets that already exist are left as they are.</div>
+    <div class="info-note">Pick the <b>agg_*.json</b> file. Tests already in the database are skipped, so running the same or a newer export again only adds the new tests. Materials and targets that already exist are left as they are.</div>
     <input type="file" accept=".json" onchange="readImport(this.files[0])" style="max-width:420px">
     <div id="imp-info" style="margin-top:12px">${importData ? importSummary() : ''}</div>
   </div>`;
 }
 function importSummary() {
   const d = importData;
-  return `<div class="msg-ok">${d.materials.length} materials · ${d.targets.length} targets · ${d.tests.length} tests (export made ${esc(d.generated)})</div>
+  return `<div class="msg-ok">${d.materials.length} materials · ${d.targets.length} targets · ${d.tests.length} tests${d.worksheets ? ` · ${Object.keys(d.worksheets).length} worksheet layouts` : ''} (export made ${esc(d.generated)})</div>
     <button class="btn btn-primary" id="imp-btn" onclick="runImport()">Import now</button><div id="imp-log" class="muted" style="margin-top:8px"></div>`;
 }
 async function readImport(file) {
@@ -2038,6 +2185,18 @@ async function runImport() {
       mixAdded++;
     }
     say(`Mix designs: added to ${mixAdded} materials`);
+    if (importData.worksheets) {   // wording of the blank worksheets: not edited in the app, so the file always wins
+      const { data: now, error: wErr } = await _db.from('agg_materials').select('id,report_cfg');
+      if (wErr) throw new Error(wErr.message);
+      let n = 0;
+      for (const x of now) {
+        if (!importData.worksheets[x.id]) continue;
+        const { error } = await _db.from('agg_materials').update({ report_cfg: Object.assign({}, x.report_cfg || {}, { worksheet: importData.worksheets[x.id] }) }).eq('id', x.id);
+        if (error) throw new Error(`agg_materials: ${error.message}`);
+        n++;
+      }
+      say(`Worksheet layouts: saved for ${n} materials`);
+    }
     const known = new Set(have.map(x => x.id));
     const orphan = r => !known.has(r.material_id);
     const badT = importData.targets.filter(orphan), badX = importData.tests.filter(orphan);
