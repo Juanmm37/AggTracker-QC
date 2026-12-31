@@ -156,6 +156,11 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:#1f3864}
 .ws-pass>b{display:block;margin-bottom:8px;font-size:12px;color:#1f3864}
 .ws-mass .form-group{margin-bottom:10px}
 .ws-mass .hint{font-size:11px;color:#888}
+.ws-dual{display:block}
+.wsd-mass{width:auto!important;margin-bottom:12px}
+.wsd-mass td.k{text-align:left;padding-right:18px}
+.wsd-tbl td:nth-child(5),.wsd-tbl td:nth-child(8),.wsd-tbl th.wsd-b{border-left:2px solid #1f3864}
+.wsd-tbl tr td[colspan]~td:nth-child(5),.wsd-tbl tr td[colspan]~td:nth-child(8){border-left:1px solid #e0e4ea}
 .ws-tbl{width:100%;border-collapse:collapse;font-size:13px}
 .ws-tbl th{background:#1f3864;color:#fff;font-size:10px;text-transform:uppercase;letter-spacing:.05em;padding:6px;font-weight:700}
 .ws-tbl td{border:1px solid #e0e4ea;padding:3px 6px;text-align:center}
@@ -273,6 +278,24 @@ button.tst{cursor:pointer;text-align:left;white-space:normal}button.tst:hover{ou
 .tst-card summary{cursor:pointer;color:#1f3864}.tst-card summary .tst{margin-left:8px}
 .tst-h{font-size:11px;font-weight:700;color:#666;margin:12px 0 6px}
 .tst-list{display:flex;flex-wrap:wrap;gap:6px}
+.mdp{font-size:9pt}
+.mdp-h{display:grid;grid-template-columns:1fr 1fr;gap:.25in;margin:.05in 0 .12in}
+.mdp-f{display:flex;gap:6px;align-items:flex-end;margin-bottom:.07in;white-space:nowrap}
+.mdp-f b{flex:1;border-bottom:1px solid #000;min-height:14pt;min-width:0;overflow:hidden}
+.mdp-2{display:grid;grid-template-columns:1.6fr 1fr;gap:8px}
+.mdp-t{display:flex;justify-content:space-between;margin:.02in 0 .12in}
+.mdp-c i{display:inline-block;width:14pt;height:14pt;border:1.2px solid #000;margin-left:7px;text-align:center;line-height:14pt;vertical-align:middle;font-style:normal;font-weight:bold}
+.mdp-m{border-collapse:collapse;margin-bottom:.12in}
+.mdp-m td,.mdp-m th{padding:2.5pt .22in 2.5pt 0;font-weight:normal}
+.mdp-m u,.mdp-p u{display:inline-block;min-width:1.1in;border-bottom:1px solid #000;text-decoration:none;text-align:center;font-weight:bold;min-height:11pt}
+.mdp-s{width:100%}
+.mdp-s td,.mdp-s th{height:14pt;text-align:center}
+.mdp-blank .mdp-s td{height:19pt}
+.mdp-blank .mdp-m td{padding-top:6pt}
+.mdp-s td:first-child{font-weight:bold}
+.mdp-p{margin:.1in 0;border-collapse:collapse}
+.mdp-p td{padding:3pt .25in 3pt 0}
+.mdp-st{margin-bottom:.08in}
 .wsp .rpt-left{width:3.55in}
 .wsp .rpt-left td.k{width:1.75in}
 .wsp .rpt-tbl td:first-child{font-weight:bold}
@@ -884,6 +907,7 @@ function openSummary(id) {
   const rc = {}; (reportCfg(m, t.sample_type)?.rows || []).forEach(x => rc[x.key] = x);
   const r = t.results || {};
   const keys = (w ? wsKeys(m, w.method) : (m.sieves || []).slice().sort((a, b) => b - a)).filter(k => typeof r[k] === 'number' || (w && w.ret[k] !== undefined));
+  const dual = w?.method === 'dual';
   const a = t.extra?.approval || {};
   const f = (lbl, v) => v === null || v === undefined || v === '' ? '' : `<div class="form-group"><label>${lbl}</label><input value="${esc(v)}" disabled></div>`;
   const fx = (v, d) => v === null || v === undefined ? '' : roundUp(v, d);
@@ -928,9 +952,10 @@ function openSummary(id) {
       ${f('am / pm', t.am_pm)}${f('Description', t.description)}${f('Sampled by', w?.sampled_by)}
       ${f('Tested by', w?.tested_by || t.created_by)}${f('Sent for approval', a.submitted_at ? `${a.submitted_by || ''} · ${fmtDateTime(a.submitted_at)}` : '')}
       ${f('Approved', a.approved_at ? `${a.approved_by || ''} · ${fmtDateTime(a.approved_at)}` : '')}${f('Last changed', a.changed_at ? `${a.changed_by || ''} · ${fmtDateTime(a.changed_at)}` : '')}
-      ${f('Method', w ? { stone: wsHasPass(w) ? 'Stone, separate wash pass (LS-601)' : 'Stone, washed then sieved (LS-601)', wash: 'Washed, then sieved (LS-602)', rap: 'RAP — extraction, then sieved' }[w.method] : '')}
+      ${f('Method', w ? { stone: wsHasPass(w) ? 'Stone, separate wash pass (LS-601)' : 'Stone, washed then sieved (LS-601)', wash: 'Washed, then sieved (LS-602)', rap: 'RAP — extraction, then sieved', dual: 'Mix design, average of samples A and B' }[w.method] : '')}${dual ? f('Date tested', fmtDate(w.date_tested)) : ''}
     </div>
-    <div class="ws-body">
+    ${dual ? wsDualBody(m, w, tg, { view: { r, dv } }) + '<div class="muted"><span class="entered-key"></span>Blue = typed in by the technician. Compare with the paper worksheet.</div>' : ''}
+    <div class="ws-body" ${dual ? 'style="display:none"' : ''}>
       <div class="ws-mass ${w ? 'entered-in' : ''}">${masses.map(([l, v]) => f(l, v)).join('')}${props.map(k => f(esc(PROP_LABELS[k] || k), r[k])).join('')}
         ${w ? '<div class="muted"><span class="entered-key"></span>Blue = typed in by the technician. Compare with the paper worksheet.</div>' : '<div class="muted">Imported from the spreadsheets: only the % passing was recorded, no masses.</div>'}</div>
       <div>
@@ -1062,6 +1087,7 @@ async function deleteTest() {
 //   stone: cumulative mass retained; 0.075 is the loss by washing (LS-601). HL1, HL3 and other stones up to 13.2 mm: one sample, washed and then sieved
 //          (a separate wash pass is optional). Bigger stones (HL4, HL8, 19.0, 25.0, 37.5): two portions, one goes straight to the sieves and the other is the wash pass.
 //   The method follows from the material; the technician never picks it.
+//   dual : mix design sample (button at the top): samples A and B, each washed and sieved down to 0.075 + pan. The result is the average of the two.
 //   wash : sample washed first, then cumulative mass retained on every sieve down to 0.075 + pan (LS-602)
 //   rap  : moisture, mass before / after extraction (% AC, 2 dec.), then a washed sieve analysis of the
 //          extracted aggregate from 25.0 down to 0.075
@@ -1082,8 +1108,12 @@ function wsDefaultMethod(m) {
   if (m.family === 'rap') return 'rap';
   return (m.sieves || []).some(k => +k > 0.075 && +k <= 0.3) ? 'wash' : 'stone';   // has fine sieves → washed then sieved
 }
+const DUAL_FORM = ['26.5', '25', '19', '16', '13.2', '12.5', '9.5', '6.7', ...FINE_STACK];   // sieves on the paper mix design form
+const wsCanDual = m => !['rap', 'granular'].includes(m.family);
+const wsDualNeed = m => [...new Set([...(m.sieves || []), ...FINE_STACK])];                  // the ones that count for this material
 function wsKeys(m, method) {
   let k = (m.sieves || []).slice();
+  if (method === 'dual' || method === 'sample') k = [...new Set([...wsDualNeed(m), ...(wsDefaultMethod(m) === 'stone' ? DUAL_FORM : [])])];
   if (method === 'rap') k = [...new Set([...k.filter(x => +x <= 25), '25', ...FINE_STACK])];   // RAP: 25.0 down to 0.075, full fine stack
   return k.sort((a, b) => b - a);
 }
@@ -1105,7 +1135,7 @@ function wsFromTest(t) {
   if (!w.pan_cum && num(pan) !== null) pan = String(+roundUp(+pan + Math.max(0, ...Object.values(ret).map(v => num(v) ?? 0)), 2));   // saved before the pan was cumulative
   const wp = w.method === 'stone' && w.wp_after === undefined ? { wp_after: w.wash_after ?? '', wash_after: '', old_pass: true } : {};   // saved before the wash pass was optional: the washed mass was always the wash pass
   return Object.assign(wsNew(matById(t.material_id)), w, wp, { pan, id: t.id, status: t.status || 'approved', approval: t.extra?.approval || null,
-    material_id: t.material_id, sample_type: t.sample_type, date_sampled: t.date_sampled,
+    s: w.s ? JSON.parse(JSON.stringify(w.s)) : undefined, material_id: t.material_id, sample_type: t.sample_type, date_sampled: t.date_sampled,
     sample_location: t.sample_location || '', comments: t.comments || '', mix_design: isMixDesign(t), props: p, ret });
 }
 function wsEnsure() {
@@ -1132,6 +1162,18 @@ function wsOpen(id) {   // also used by the dashboard
 }
 const wsTwoPortions = (m, w) => w.method === 'stone' && !/\bHL ?[13]\b|\b(12\.5|13\.2) ?mm/i.test(m.name);   // big stones: sieve portion + wash pass
 const wsHasPass = w => w.method === 'stone' && (num(w.wash_dry) !== null || num(w.wp_after) !== null);   // a separate portion was washed
+const wsBlankSample = () => ({ wet: '', dry: '', before: '', after: '', pan: '', ret: {}, props: {} });
+function wsMix() {   // "Mix design sample" button: switches the layout; what was typed moves to sample A and back
+  wsRead(); const m = matById(ws.material_id);
+  if (ws.method === 'dual') {
+    const [a, b] = ws.s;
+    if ((['wet', 'dry', 'before', 'after', 'pan'].some(f => b[f] !== '') || Object.keys(b.ret).length || Object.keys(b.props).length) && !confirm('Go back to the normal layout? The numbers typed for sample B will be cleared.')) return;
+    Object.assign(ws, { mix_design: false, method: wsDefaultMethod(m), wet: a.wet, dry: a.dry || a.before, wash_after: a.after, pan: a.pan, ret: a.ret, props: a.props, s: undefined });
+  } else if (ws.mix_design || !wsCanDual(m)) ws.mix_design = !ws.mix_design;   // RAP and granulars, and tests saved with one grading: only the mark
+  else Object.assign(ws, { mix_design: true, method: 'dual', date_tested: ws.date_tested || todayIso(), wet: '', dry: '', wash_dry: '', wp_after: '', wash_after: '', pan: '', ret: {}, props: {},
+    s: [{ ...wsBlankSample(), wet: ws.wet, dry: ws.dry, after: ws.wash_after, pan: ws.pan, ret: ws.ret, props: ws.props }, wsBlankSample()] });
+  wsDirty = true; renderView();
+}
 const num = v => (v === '' || v === null || v === undefined || isNaN(+v)) ? null : +v;
 // can the current user change this test?
 function wsEditable(w) {
@@ -1141,7 +1183,29 @@ function wsEditable(w) {
 }
 
 // Pure calculation, shared by the live display and by the save, so the two can never disagree.
+function wsComputeDual(m, w) {   // samples A and B on their own, then the average of the two rounded results (as on the paper form)
+  const two = w.s.map(x => wsCompute(m, { ...x, method: 'sample', dry: num(x.dry) !== null ? x.dry : x.before, wash_after: x.after }));
+  const out = { rows: {}, pass: {}, warn: [], moisture: null, ac: null, washLoss: null, sieveLoss: null, fm: null, props: {}, two };
+  const avg = (vals, d) => { const v = vals.filter(x => x !== null && x !== undefined); return v.length ? avgRounded(v.map(x => +roundUp(x, d)), d) : null; };
+  const both = (f, d) => two.every(c => f(c) !== null && f(c) !== undefined) ? avg(two.map(f), d) : null;
+  wsKeys(m, 'dual').forEach(k => { const v = both(c => c.pass[k], 1); if (v !== null) out.pass[k] = v; });
+  out.moisture = avg(two.map(c => c.moisture), 1);
+  out.washLoss = both(c => c.washLoss, 1);
+  two.forEach((c, i) => {
+    const x = w.s[i], L = 'Sample ' + 'AB'[i] + ': ', pan = num(x.pan), dry = num(x.dry) ?? num(x.before);
+    c.panRet = pan !== null && dry ? pan / dry * 100 : null;
+    if (num(x.dry) !== null && num(x.before) !== null && +x.dry !== +x.before) out.warn.push(L + 'dry mass and dry mass before washing are not the same.');
+    c.warn.forEach(t => out.warn.push(L + t));
+    if (c.sieveLoss !== null && (out.sieveLoss === null || Math.abs(c.sieveLoss) > Math.abs(out.sieveLoss))) out.sieveLoss = c.sieveLoss;
+  });
+  out.panPass = both(c => c.panRet === null ? null : 100 - c.panRet, 1);
+  wsPropsFor(m, 'dual').forEach(k => { const v = avg(w.s.map(x => num(x.props?.[k])), 1); if (v !== null) out.props[k] = v; });
+  if ((m.props || []).includes('fm') && FM_SIEVES.slice(1).every(k => out.pass[k] !== undefined))
+    out.fm = FM_SIEVES.reduce((a, k) => a + (out.pass[k] !== undefined ? 100 - out.pass[k] : 0), 0) / 100;
+  return out;
+}
 function wsCompute(m, w) {
+  if (w.method === 'dual') return wsComputeDual(m, w);
   const keys = wsKeys(m, w.method);
   const out = { rows: {}, pass: {}, warn: [], moisture: null, ac: null, washLoss: null, sieveLoss: null, fm: null };
   const dry = num(w.dry), wet = num(w.wet);
@@ -1209,11 +1273,12 @@ function wsCompute(m, w) {
 // the numbers that get saved — rounded exactly as shown on screen
 function wsResults(m, w, c) {
   const res = {};
-  Object.entries(c.pass).forEach(([k, v]) => res[k] = +roundUp(v, 1));
+  const need = w.method === 'dual' ? wsDualNeed(m) : null;
+  Object.entries(c.pass).forEach(([k, v]) => { if (!need || need.includes(k)) res[k] = +roundUp(v, 1); });
   if (c.moisture !== null) res.moisture = +roundUp(c.moisture, 1);
   if (c.ac !== null) res.ac = +roundUp(c.ac, 2);
   if (c.fm !== null) res.fm = +roundUp(c.fm, 2);
-  Object.entries(w.props).forEach(([k, v]) => { if (num(v) !== null) res[k] = +v; });
+  Object.entries(c.props || w.props).forEach(([k, v]) => { if (num(v) !== null) res[k] = +v; });
   return res;
 }
 
@@ -1225,8 +1290,12 @@ function wsTargetFor(m, iso) {
 function wsRead() {   // copy every input into ws
   const v = id => document.getElementById(id)?.value ?? '';
   if (!document.getElementById('ws-root')) return;
-  Object.assign(ws, { sample_type: v('ws-type'), date_sampled: v('ws-date'), sample_location: v('ws-loc'), sampled_by: v('ws-by'), comments: v('ws-com'), mix_design: !!document.getElementById('ws-mix')?.checked,
+  Object.assign(ws, { sample_type: v('ws-type'), date_sampled: v('ws-date'), sample_location: v('ws-loc'), sampled_by: v('ws-by'), comments: v('ws-com'),
     wet: v('ws-wet'), dry: v('ws-dry'), ext_before: v('ws-eb'), ext_after: v('ws-ea'), wash_dry: v('ws-wd'), wp_after: v('ws-wpa'), wash_after: v('ws-wa'), pan: v('ws-pan') });
+  if (ws.method === 'dual') {
+    ws.date_tested = v('ws-tested'); ws.s = [wsBlankSample(), wsBlankSample()];
+    document.querySelectorAll('.wsd').forEach(i => { const x = ws.s[i.dataset.s], f = i.dataset.f; if (f === 'ret' || f === 'props') { if (i.value !== '') x[f][i.dataset.k] = i.value; } else x[f] = i.value; });
+  }
   ws.ret = {}; document.querySelectorAll('.ws-ret').forEach(i => { if (i.value !== '') ws.ret[i.dataset.k] = i.value; });
   ws.props = {}; document.querySelectorAll('.ws-prop').forEach(i => { if (i.value !== '') ws.props[i.dataset.k] = i.value; });
 }
@@ -1269,6 +1338,17 @@ function wsCalc() {   // refresh the calculated cells only (keeps the cursor whe
     set(`ws-pr-${k}`, f(r.pctRet));
     set(`ws-p-${k}`, f(r.pass));
   });
+  if (c.two) {
+    const set = (id, v, d = 1) => { const el = document.getElementById(id); if (el) el.textContent = f(v, d); };
+    c.two.forEach((x, i) => {
+      wsKeys(m, 'dual').forEach(k => { set(`wsd-r-${i}-${k}`, x.rows[k]?.pctRet); set(`wsd-p-${i}-${k}`, x.rows[k]?.pass); });
+      set(`wsd-r-${i}-pan`, x.panRet); set(`wsd-p-${i}-pan`, x.panRet === null ? null : 100 - x.panRet);
+      set(`wsd-w-${i}`, x.washLoss); set(`wsd-l-${i}`, x.sieveLoss, 2);
+      document.getElementById(`wsd-l-${i}`)?.classList.toggle('ws-bad', x.sieveLoss !== null && Math.abs(x.sieveLoss) > 0.3);
+    });
+    wsKeys(m, 'dual').forEach(k => set(`wsd-a-${k}`, c.pass[k])); set('wsd-a-pan', c.panPass); set('wsd-w-a', c.washLoss);
+    wsPropsFor(m, 'dual').forEach(k => set(`wsd-a-${k}`, c.props[k]));
+  }
   const pi = document.getElementById('ws-ind-pan'); if (pi) pi.textContent = f(c.panInd);
   const box = (id, v, d, bad) => { const el = document.getElementById(id); if (!el) return; el.textContent = v === null ? '—' : roundUp(v, d); el.parentElement.className = 'box' + (bad ? ' ws-bad' : ''); };
   box('ws-o-moist', c.moisture, 1);
@@ -1299,6 +1379,37 @@ function wsStatusBar(w) {
   return '';
 }
 function fmtDateTime(iso) { const d = new Date(iso); if (isNaN(d)) return ''; return `${fmtDate(new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10))} ${d.toTimeString().slice(0, 5)}`; }
+
+// Samples A and B side by side with the average, like the paper form. Used by Lab Entry (inputs) and by the test summary (view: typed numbers in blue).
+function wsDualBody(m, w, t, { ro = '', view = null } = {}) {
+  const c = view ? wsCompute(m, w) : null, fx = (v, d = 1) => v === null || v === undefined ? '' : roundUp(v, d);
+  const inp = (s, f, k) => { const v = k ? w.s[s][f]?.[k] : w.s[s][f];
+    return view ? `<span class="wsd-v">${esc(v ?? '')}</span>` : `<input type="number" step="any" min="0" class="wsd" data-s="${s}" data-f="${f}" ${k ? `data-k="${k}"` : ''} value="${esc(v ?? '')}" oninput="wsInput()" ${ro}>`; };
+  const cell = (id, v, cls = 'calc', d = 1) => `<td class="${cls}" ${view ? '' : `id="${id}"`}>${view ? fx(v, d) : ''}</td>`;
+  const keys = wsKeys(m, 'dual'), props = wsPropsFor(m, 'dual'), ent = view ? 'calc entered' : '';
+  const tgt = k => t && typeof t.values?.[k] === 'number' ? roundUp(t.values[k], tgtDec(k)) : '';
+  const more = k => { if (!view) return ''; const x = view.dv[k]; return `<td class="${x ? 'dv-cell-' + x.level : ''}">${x ? devSigned(k, x.dev) : ''}</td><td class="muted2">${x ? '±' + x.lim : ''}</td>`; };
+  const none = view ? '<td></td><td></td>' : '';
+  return `<div class="ws-body ws-dual">
+    <table class="ws-tbl wsd-mass"><thead><tr><th></th><th>Sample A</th><th>Sample B</th></tr></thead><tbody>
+      ${[['wet', 'Mass with moisture (g)'], ['dry', 'Dry mass (g)'], ['before', 'Dry mass before washing (g)'], ['after', 'Dry mass after washing (g)']].map(([f, l]) => `<tr><td class="k">${l}</td><td class="${ent}">${inp(0, f)}</td><td class="${ent}">${inp(1, f)}</td></tr>`).join('')}
+    </tbody></table>
+    <div class="data-wrap"><table class="ws-tbl wsd-tbl"><thead>
+      <tr><th rowspan="2">Sieve size</th><th colspan="3">Sample A</th><th colspan="3" class="wsd-b">Sample B</th><th rowspan="2" class="wsd-b">Average</th><th rowspan="2">${t ? t.year + ' Target' : 'Target'}</th>${view ? '<th rowspan="2">Diff.</th><th rowspan="2">Limit</th>' : ''}</tr>
+      <tr><th>Cumulative mass ret. (g)</th><th>% Retained</th><th>% Passing</th><th class="wsd-b">Cumulative mass ret. (g)</th><th>% Retained</th><th>% Passing</th></tr></thead><tbody>
+      ${keys.map(k => `<tr><td class="k">${sieveLabel(k)}</td>${[0, 1].map(s => `<td class="${ent}">${inp(s, 'ret', k)}</td>${cell(`wsd-r-${s}-${k}`, c?.two[s].rows[k]?.pctRet)}${cell(`wsd-p-${s}-${k}`, c?.two[s].rows[k]?.pass)}`).join('')}${cell(`wsd-a-${k}`, view ? view.r[k] ?? c.pass[k] : null, 'calc pass')}<td class="muted2">${tgt(k)}</td>${more(k)}</tr>`).join('')}
+      <tr><td class="k">PAN</td>${[0, 1].map(s => { const p = c?.two[s].panRet; return `<td class="${ent}">${inp(s, 'pan')}</td>${cell(`wsd-r-${s}-pan`, p)}${cell(`wsd-p-${s}-pan`, view && p !== null ? 100 - p : null)}`; }).join('')}${cell('wsd-a-pan', c?.panPass, 'calc pass')}<td></td>${none}</tr>
+      <tr><td class="k"></td>${[0, 1].map(s => `<td colspan="2" class="muted2" style="font-size:11px">LOSS BY WASHING (LS-601)</td>${cell(`wsd-w-${s}`, c?.two[s].washLoss)}`).join('')}${cell('wsd-w-a', c?.washLoss, 'calc pass')}<td></td>${none}</tr>
+      <tr><td class="k"></td>${[0, 1].map(s => `<td colspan="2" class="muted2" style="font-size:11px">% LOSS (&lt; 0.3)</td>${cell(`wsd-l-${s}`, c?.two[s].sieveLoss, 'calc', 2)}`).join('')}<td></td><td></td>${none}</tr>
+      ${props.map(k => `<tr><td class="k">${esc(PROP_LABELS[k])}</td>${[0, 1].map(s => `<td class="${ent}">${inp(s, 'props', k)}</td><td colspan="2"></td>`).join('')}${cell(`wsd-a-${k}`, c?.props[k], 'calc pass')}<td class="muted2">${tgt(k)}</td>${none}</tr>`).join('')}
+    </tbody></table></div>
+    <div class="ws-out">${view ? '' : `<div class="box"><span>% Moisture</span><b id="ws-o-moist">—</b></div>${(m.props || []).includes('fm') ? '<div class="box"><span>FM (average)</span><b id="ws-o-fm">—</b></div>' : ''}`}</div>
+    ${view ? '' : '<div id="ws-warn"></div>'}
+  </div>`;
+}
+let wsBlankPrint = false;   // the next print is the empty mix design form
+function wsPrintBlank() { wsBlankPrint = true; window.print(); }
+window.addEventListener('afterprint', () => { wsBlankPrint = false; });
 
 function renderWorksheet() {
   const m = wsEnsure(); if (!m) return emptyState();
@@ -1338,33 +1449,7 @@ function renderWorksheet() {
     else if (w.status === 'approved') buttons = `<button class="btn btn-primary" onclick="wsSave('approved')">Save changes</button>`;
     else buttons = `<button class="btn btn-primary" onclick="wsSave('pending')">${w.status === 'pending' ? 'Update and keep for approval' : 'Send for approval'}</button>`;
   }
-  return `${returned.length && !w.id ? `<div class="card no-print"><div class="section-title">Returned for correction</div>
-    <table class="data-table"><thead><tr><th>Date sampled</th><th class="l">Material</th><th>Sample type</th><th>Location</th><th class="l">Note</th></tr></thead><tbody>
-    ${returned.map(x => { const mm = matById(x.material_id); return `<tr class="click" onclick="wsOpen('${x.id}')"><td>${fmtDate(x.date_sampled)}</td><td class="l">${esc(mm ? mm.source + ' — ' + mm.name : x.material_id)}</td><td>${esc(x.sample_type)}</td><td>${esc(x.sample_location || '')}</td><td class="l">${esc(x.extra?.approval?.note || '')}</td></tr>`; }).join('')}
-    </tbody></table></div>` : ''}
-  <div class="card no-print">
-    <div class="mat-bar">
-      ${materialSelect('ws-mat', m.id, 'wsChange')}
-      <button class="btn" onclick="wsReset()">New test</button>
-      <button class="btn" onclick="window.print()">Print</button>
-      <button class="btn" onclick="wmOpen('${esc(m.id)}')">Blank worksheet</button>
-    </div>
-    ${tgtWarn(m)}
-  </div>
-  <div id="ws-print"></div>
-  <div class="card" id="ws-root">
-    <div class="section-title">${w.id ? 'Test' : 'New test'} — ${esc(m.name)}</div>
-    ${wsStatusBar(w)}
-    <div class="ws-head">
-      <div class="form-group"><label>Material type</label><input value="${esc(m.name)}" disabled></div>
-      <div class="form-group"><label>Supplier</label><input value="${esc(m.supplier)}" disabled></div>
-      <div class="form-group"><label>Source</label><input value="${esc(m.source)}" disabled></div>
-      <div class="form-group"><label>Date sampled</label><input type="date" id="ws-date" value="${val(w.date_sampled)}" oninput="wsInput()" onchange="wsRead();renderView()" ${ro}></div>
-      <div class="form-group"><label>Sample location</label><input id="ws-loc" value="${val(w.sample_location)}" placeholder="e.g. Stockpile #3, Belt" oninput="wsInput()" ${ro}></div>
-      <div class="form-group"><label>Sample type</label><select id="ws-type" onchange="wsInput()" ${ro}>${types.map(x => `<option ${x === w.sample_type ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
-      <div class="form-group"><label>Sampled by</label><input id="ws-by" value="${val(w.sampled_by)}" oninput="wsInput()" ${ro}></div>
-    </div>
-    <div class="ws-body">
+  const body = w.method === 'dual' ? wsDualBody(m, w, t, { ro }) : `    <div class="ws-body">
       <div class="ws-mass">
         <div class="form-group"><label>Mass with moisture (g)</label>${inp('ws-wet', w.wet)}</div>
         ${stone ? `
@@ -1393,9 +1478,37 @@ function renderWorksheet() {
         <div id="ws-warn"></div>
       </div>
     </div>
-    <div id="ws-chart" style="margin-top:14px;max-width:760px"></div>
+`;
+  return `${returned.length && !w.id ? `<div class="card no-print"><div class="section-title">Returned for correction</div>
+    <table class="data-table"><thead><tr><th>Date sampled</th><th class="l">Material</th><th>Sample type</th><th>Location</th><th class="l">Note</th></tr></thead><tbody>
+    ${returned.map(x => { const mm = matById(x.material_id); return `<tr class="click" onclick="wsOpen('${x.id}')"><td>${fmtDate(x.date_sampled)}</td><td class="l">${esc(mm ? mm.source + ' — ' + mm.name : x.material_id)}</td><td>${esc(x.sample_type)}</td><td>${esc(x.sample_location || '')}</td><td class="l">${esc(x.extra?.approval?.note || '')}</td></tr>`; }).join('')}
+    </tbody></table></div>` : ''}
+  <div class="card no-print">
+    <div class="mat-bar">
+      ${materialSelect('ws-mat', m.id, 'wsChange')}
+      <button class="btn ${w.mix_design ? 'btn-primary' : ''}" aria-pressed="${!!w.mix_design}" onclick="wsMix()" ${ro} title="${wsCanDual(m) ? 'Two gradings, A and B; the result is the average' : 'Marks this test as a mix design sample'}">${w.mix_design ? '✓ ' : ''}Mix design sample</button>
+      <button class="btn" onclick="wsReset()">New test</button>
+      <button class="btn" onclick="window.print()">Print</button>
+      ${meth === 'dual' ? '<button class="btn" onclick="wsPrintBlank()">Blank mix design form</button>' : `<button class="btn" onclick="wmOpen('${esc(m.id)}')">Blank worksheet</button>`}
+    </div>
+    ${tgtWarn(m)}
+  </div>
+  <div id="ws-print"></div>
+  <div class="card" id="ws-root">
+    <div class="section-title">${w.id ? 'Test' : 'New test'} — ${esc(m.name)}${w.mix_design ? '<span class="mixd-tag">MIX DESIGN</span>' : ''}</div>
+    ${wsStatusBar(w)}
+    <div class="ws-head">
+      <div class="form-group"><label>Material type</label><input value="${esc(m.name)}" disabled></div>
+      <div class="form-group"><label>Supplier</label><input value="${esc(m.supplier)}" disabled></div>
+      <div class="form-group"><label>Source</label><input value="${esc(m.source)}" disabled></div>
+      <div class="form-group"><label>Date sampled</label><input type="date" id="ws-date" value="${val(w.date_sampled)}" oninput="wsInput()" onchange="wsRead();renderView()" ${ro}></div>
+      <div class="form-group"><label>Sample location</label><input id="ws-loc" value="${val(w.sample_location)}" placeholder="e.g. Stockpile #3, Belt" oninput="wsInput()" ${ro}></div>
+      <div class="form-group"><label>Sample type</label><select id="ws-type" onchange="wsInput()" ${ro}>${types.map(x => `<option ${x === w.sample_type ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Sampled by</label><input id="ws-by" value="${val(w.sampled_by)}" oninput="wsInput()" ${ro}></div>${meth === 'dual' ? `
+      <div class="form-group"><label>Date tested</label><input type="date" id="ws-tested" value="${val(w.date_tested)}" oninput="wsInput()" ${ro}></div>` : ''}
+    </div>
+${body}    <div id="ws-chart" style="margin-top:14px;max-width:760px"></div>
     <div class="form-group" style="margin-top:10px"><label>Comments</label><input id="ws-com" value="${val(w.comments)}" oninput="wsInput()" ${ro}></div>
-    <label style="display:block;margin-top:8px;font-weight:600"><input type="checkbox" id="ws-mix" ${w.mix_design ? 'checked' : ''} onchange="wsInput()" ${ro}> Mix design sample (e.g. the December samples for next year's mix designs)</label>
     <div id="ws-msg"></div>
     ${buttons ? `<div class="row no-print" style="margin-top:14px">${buttons}</div>` : ''}
   </div>
@@ -1409,7 +1522,34 @@ function renderWorksheet() {
 
 // Printed Lab Entry: a one-page report (same look as the Reports tab), filled in when printing so it always has the numbers on screen.
 window.addEventListener('beforeprint', () => { const el = document.getElementById('ws-print'); if (el && ws) el.innerHTML = wsPrintPage(matById(ws.material_id), ws); });
+// Printed mix design test: same layout as the paper "Aggregate Sieve Analysis" form, one page. Without a test it is the empty form.
+function wsDualPage(m, w, { verdict = '' } = {}) {
+  const c = wsCompute(m, w), empty = w.blank, fx = (v, d = 1) => v === null || v === undefined || empty ? '' : roundUp(v, d), g = v => esc(v ?? '');
+  const saved = w.id ? db.tests.find(x => x.id === w.id) : null, line = (l, v) => `<div class="mdp-f"><span>${l}</span><b>${esc(v ?? '')}</b></div>`;
+  const keys = wsKeys(m, 'dual'), props = wsPropsFor(m, 'dual'), types = ['Production', 'Into Stockpile', 'Stockpile'], st = empty ? '' : w.sample_type;
+  const chk = (l, on) => `<span class="mdp-c">${esc(l.toUpperCase())}<i>${on ? '✓' : ''}</i></span>`;
+  return `<div class="rpt-page wsp mdp ${empty ? 'mdp-blank' : ''}">
+    <div class="rpt-head"><div class="rpt-logo"><img src="${CAPITAL_LOGO}"></div><div class="rpt-title">Aggregate Sieve Analysis</div></div>
+    ${verdict ? `<div class="wsp-verdict">${verdict}</div>` : ''}
+    <div class="mdp-h"><div>${line('MATERIAL TYPE:', m.name)}${line('SUPPLIER:', m.supplier)}${line('SOURCE:', m.source)}</div>
+      <div><div class="mdp-2">${line('DATE SAMPLED:', empty ? '' : fmtDate(w.date_sampled))}${line('TECH.', empty ? '' : w.sampled_by)}</div><div class="mdp-2">${line('DATE TESTED:', empty || !w.date_tested ? '' : fmtDate(w.date_tested))}${line('TECH.', empty ? '' : saved?.extra?.worksheet?.tested_by || currentUser?.name)}</div>${line('SAMPLE LOCATION:', empty ? '' : w.sample_location)}</div></div>
+    <div class="mdp-t">${types.concat(st && !types.includes(st) ? [st] : []).map(x => chk(x, x === st)).join('')}${chk('Mix design', true)}</div>
+    <table class="mdp-m"><tr><td></td><th>SAMPLE A</th><th>SAMPLE B</th></tr>
+      ${[['wet', 'MASS WITH MOISTURE'], ['dry', 'DRY MASS'], ['before', 'DRY MASS BEFORE WASHING'], ['after', 'DRY MASS AFTER WASHING']].map(([f, l]) => `<tr><td>${l}</td>${[0, 1].map(s => `<td><u>${g(w.s[s][f])}</u> g</td>`).join('')}</tr>`).join('')}</table>
+    <table class="rpt-tbl thick mdp-s"><tr><th rowspan="2">SIEVE<br>SIZE</th><th colspan="3">SAMPLE A</th><th colspan="3">SAMPLE B</th><th rowspan="2">AVERAGE</th></tr>
+      <tr>${'<th>CUMULATIVE<br>MASS RET.</th><th>%<br>RETAINED</th><th>%<br>PASSING</th>'.repeat(2)}</tr>
+      ${keys.map(k => `<tr><td>${sieveLabel(k)}</td>${[0, 1].map(s => `<td>${g(w.s[s].ret[k])}</td><td>${fx(c.two[s].rows[k]?.pctRet)}</td><td>${fx(c.two[s].rows[k]?.pass)}</td>`).join('')}<td><b>${fx(c.pass[k])}</b></td></tr>`).join('')}
+      <tr><td>PAN</td>${[0, 1].map(s => { const p = c.two[s].panRet; return `<td>${g(w.s[s].pan)}</td><td>${fx(p)}</td><td>${fx(p === null ? null : 100 - p)}</td>`; }).join('')}<td><b>${fx(c.panPass)}</b></td></tr>
+      <tr><td></td>${[0, 1].map(s => `<td colspan="2">LOSS BY WASHING (LS-601)</td><td>${fx(c.two[s].washLoss)}</td>`).join('')}<td><b>${fx(c.washLoss)}</b></td></tr></table>
+    <table class="mdp-p">${props.map(k => `<tr><td>${esc(PROP_LABELS[k])}</td>${[0, 1].map(s => `<td>Sample ${'AB'[s]}: <u>${g(w.s[s].props?.[k])}</u></td>`).join('')}<td>${empty ? '' : `Average: <b>${fx(c.props[k])}</b>`}</td></tr>`).join('')}
+      ${empty ? '' : `<tr><td>% Loss (&lt; 0.3)</td>${[0, 1].map(s => `<td>Sample ${'AB'[s]}: ${fx(c.two[s].sieveLoss, 2)}</td>`).join('')}<td>${c.moisture !== null ? `% Moisture: <b>${fx(c.moisture)}</b>` : ''}${c.fm !== null ? ` FM: <b>${fx(c.fm, 2)}</b>` : ''}</td></tr>`}</table>
+    ${empty ? '' : `<div class="mdp-st">Status: <b>${esc(prStatus(w.status, w.approval))}</b></div>`}
+    ${w.comments ? `<div class="wsp-com"><b>Comments:</b> ${esc(w.comments)}</div>` : ''}
+    <div class="rpt-ccil" style="background-image:url('${CCIL_LOGO}')"></div>
+  </div>`;
+}
 function wsPrintPage(m, w) {
+  if (w.method === 'dual') return wsDualPage(m, wsBlankPrint ? { ...wsNew(m), method: 'dual', s: [wsBlankSample(), wsBlankSample()], blank: true } : w);
   const c = wsCompute(m, w), shown = {};
   Object.entries(c.pass).forEach(([k, v]) => shown[k] = +roundUp(v, 1));
   return printPage(m, { left: wsPrintLeft(m, w, c), keys: wsKeys(m, w.method), shown, passTxt: k => shown[k] === undefined ? '' : roundUp(shown[k], 1),
@@ -1466,23 +1606,39 @@ function sumPrintPages(t) {
   (reportCfg(m, t.sample_type)?.rows || []).forEach(x => rc[x.key] = x);
   (c?.rows || []).forEach(x => { if (x.level !== 'ok') levels[x.k] = x.level; });
   Object.entries(tg?.values || {}).forEach(([k, v]) => { const l = limitFor(m, k); if (typeof v === 'number' && !isNaN(+k) && l) band[k] = { min: Math.max(0, v - l), max: Math.min(100, v + l) }; });
-  const left = w ? wsPrintLeft(m, w, wsCompute(m, w)) : [prRow('Material Type', m.name), prRow('Supplier', m.supplier), prRow('Source', m.source), prGap,
+  const left = w?.method === 'dual' ? '' : w ? wsPrintLeft(m, w, wsCompute(m, w)) : [prRow('Material Type', m.name), prRow('Supplier', m.supplier), prRow('Source', m.source), prGap,
     prRow('Date Sampled', fmtDate(t.date_sampled)), ...[['am / pm', t.am_pm], ['Sample Location', t.sample_location], ['Sample Type', t.sample_type], ['Description', t.description]].filter(x => x[1]).map(x => prRow(...x)),
     prRow('Status', prStatus(t.status, t.extra?.approval)), isMixDesign(t) ? prRow('Mix Design Sample', 'Yes') : '', prGap,
     ...[...propsOf(m), 'qty'].filter(k => typeof r[k] === 'number').map(k => prRow(PROP_LABELS[k] || k, k === 'fm' || k === 'ac' ? roundUp(r[k], 2) : k === 'moisture' ? roundUp(r[k], 1) : r[k]))].join('');
   const verdict = !c ? `No ${String(t.date_sampled).slice(0, 4)} target saved, so it can't be checked against the limits.`
     : c.level === 'ok' && !c.drift.length ? `<b>On target:</b> every sieve is within the limits of the ${c.year} target.`
     : `<b>${c.level === 'off' ? 'Off target' : c.level === 'watch' ? 'Keep an eye on it' : 'Within the limits'} (${c.year} target):</b> ${devChips(t, 99)}`;
+  if (w?.method === 'dual') return wsDualPage(m, w, { verdict }) + sumTrendPage(t, m);
   return printPage(m, { left, keys, shown, passTxt: k => Math.abs(shown[k] * 10 - Math.round(shown[k] * 10)) < 1e-6 ? roundUp(shown[k], 1) : shown[k], t: tg, rc, comments: t.comments, band: Object.keys(band).length ? band : null, verdict, levels })
-    + (sumHist?.id === t.id ? `<div class="rpt-page sum-trend"><div class="rpt-head"><div class="rpt-logo"><img src="${CAPITAL_LOGO}"></div><div class="rpt-title">Aggregate Trend Report</div></div>
-      <div style="margin-bottom:.1in"><b>${esc(m.name)}</b> · ${esc(m.supplier)} · ${esc(m.source)} · ${esc(t.sample_type)}</div>${sumHistory(t, m)}</div>` : '');
+    + sumTrendPage(t, m);
 }
 
+function sumTrendPage(t, m) {
+  return sumHist?.id === t.id ? `<div class="rpt-page sum-trend"><div class="rpt-head"><div class="rpt-logo"><img src="${CAPITAL_LOGO}"></div><div class="rpt-title">Aggregate Trend Report</div></div>
+      <div style="margin-bottom:.1in"><b>${esc(m.name)}</b> · ${esc(m.supplier)} · ${esc(m.source)} · ${esc(t.sample_type)}</div>${sumHistory(t, m)}</div>` : '';
+}
 function wsMissing(m, w) {
   const miss = [];
   if (!w.date_sampled) miss.push('Date sampled');
   if (!w.sample_location.trim()) miss.push('Sample location');
   if (!w.sample_type) miss.push('Sample type');
+  if (w.method === 'dual') {
+    const need = wsKeys(m, 'dual').filter(k => wsDualNeed(m).includes(k));
+    w.s.forEach((x, i) => {
+      const L = 'Sample ' + 'AB'[i] + ' ', first = wsKeys(m, 'dual').find(k => num(x.ret[k]) !== null);
+      if (!num(x.dry) && !num(x.before)) miss.push(L + 'dry mass');
+      if (num(x.after) === null) miss.push(L + 'dry mass after washing');
+      if (!first) miss.push(L + 'masses retained on the sieves');
+      else { const gaps = need.filter(k => +k < +first && num(x.ret[k]) === null); if (gaps.length) miss.push(L + 'sieves ' + gaps.map(sieveLabel).join(', ')); }
+      if (num(x.pan) === null) miss.push(L + 'pan');
+    });
+    return miss;
+  }
   if (num(w.wet) === null) miss.push('Mass with moisture');
   if (!num(w.dry)) miss.push(w.method === 'wash' ? 'Dry mass before washing' : 'Dry mass');
   const two = wsTwoPortions(m, w), da = num(w.wash_after);
@@ -1512,7 +1668,7 @@ async function wsSave(mode) {   // mode: 'pending' (send / keep for approval), '
   if (prev?.results?.qty !== undefined) res.qty = prev.results.qty;
   const now = new Date().toISOString();
   const worksheet = { method: ws.method, wet: ws.wet, dry: ws.dry, ext_before: ws.ext_before, ext_after: ws.ext_after, wash_dry: ws.wash_dry, wp_after: ws.wp_after, old_pass: ws.old_pass, wash_after: ws.wash_after,
-                      pan: ws.pan, ret: ws.ret, cum: true, pan_cum: true, sampled_by: ws.sampled_by, tested_by: prev?.extra?.worksheet?.tested_by || currentUser.name };
+                      pan: ws.pan, ret: ws.ret, s: ws.s, date_tested: ws.date_tested, cum: true, pan_cum: true, sampled_by: ws.sampled_by, tested_by: prev?.extra?.worksheet?.tested_by || currentUser.name };
   let approval = Object.assign({}, prev?.extra?.approval || {});
   let status = prev?.status || 'pending';
   if (mode === 'pending') {
