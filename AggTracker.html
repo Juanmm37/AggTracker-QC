@@ -943,6 +943,7 @@ function openSummary(id) {
   const r = t.results || {};
   const keys = (w ? wsKeys(m, w.method) : (m.sieves || []).slice().sort((a, b) => b - a)).filter(k => typeof r[k] === 'number' || (w && w.ret[k] !== undefined));
   const dual = w?.method === 'dual', gran = w?.method === 'gran';
+  const full = dual ? mixFullTarget(m, tg) : tg;
   const a = t.extra?.approval || {};
   const f = (lbl, v) => v === null || v === undefined || v === '' ? '' : `<div class="form-group"><label>${lbl}</label><input value="${esc(v)}" disabled></div>`;
   const fx = (v, d) => v === null || v === undefined ? '' : roundUp(v, d);
@@ -968,6 +969,7 @@ function openSummary(id) {
   const means = {}; keys.forEach(k => { if (typeof r[k] === 'number') means[k] = r[k]; });
   const tv = {}, band = {};
   if (tg) Object.keys(tg.values || {}).forEach(k => { if (typeof tg.values[k] === 'number' && !isNaN(+k)) { tv[k] = tg.values[k]; const l = limitFor(m, k); if (l) band[k] = { min: Math.max(0, tv[k] - l), max: Math.min(100, tv[k] + l) }; } });
+  if (dual) Object.entries(full?.values || {}).forEach(([k, v]) => { if (typeof v === 'number' && !isNaN(+k)) tv[k] = v; });
   const verdict = gran && !c ? '' : !c ? `<div class="ws-status" style="background:#eef1f6;color:#555">No ${String(t.date_sampled).slice(0, 4)} target saved, so it can't be checked against the limits.</div>`
     : c.level === 'ok' ? `<div class="ws-status st-approved">On target: every sieve is within the limits of the ${c.year} target.</div>`
     : `<div class="ws-status ${c.level === 'off' ? 'st-returned' : 'st-pending'}">${c.level === 'off' ? 'Off target' : 'Keep an eye on it'} (${c.year} target): ${devChips(t, 99)}</div>`;
@@ -989,7 +991,7 @@ function openSummary(id) {
       ${f('Approved', a.approved_at ? `${a.approved_by || ''} · ${fmtDateTime(a.approved_at)}` : '')}${f('Last changed', a.changed_at ? `${a.changed_by || ''} · ${fmtDateTime(a.changed_at)}` : '')}
       ${f('Method', w ? { stone: wsHasPass(w) ? 'Stone, separate wash pass (LS-601)' : 'Stone, washed then sieved (LS-601)', wash: 'Washed, then sieved (LS-602)', rap: 'RAP — extraction, then sieved', dual: 'Mix design, average of samples A and B', gran: 'Granular, coarse and fine parts' }[w.method] : '')}${dual || gran ? f('Date tested', fmtDate(w.date_tested)) : ''}
     </div>
-    ${dual || gran ? (gran ? wsGranBody(m, w, rc, { view: true }) : wsDualBody(m, w, tg, { view: { r, dv } })) + '<div class="muted"><span class="entered-key"></span>Blue = typed in by the technician. Compare with the paper worksheet.</div>' : ''}
+    ${dual || gran ? (gran ? wsGranBody(m, w, rc, { view: true }) : wsDualBody(m, w, full, { view: { r, dv } })) + '<div class="muted"><span class="entered-key"></span>Blue = typed in by the technician. Compare with the paper worksheet.</div>' : ''}
     <div class="ws-body" ${dual || gran ? 'style="display:none"' : ''}>
       <div class="ws-mass ${w ? 'entered-in' : ''}">${masses.map(([l, v]) => f(l, v)).join('')}${props.map(k => f(esc(PROP_LABELS[k] || k), r[k])).join('')}
         ${w ? '<div class="muted"><span class="entered-key"></span>Blue = typed in by the technician. Compare with the paper worksheet.</div>' : '<div class="muted">Imported from the spreadsheets: only the % passing was recorded, no masses.</div>'}</div>
@@ -1418,6 +1420,23 @@ function wsTargetFor(m, iso) {
   const y = +String(iso || todayIso()).slice(0, 4);
   return tg.find(t => t.year === y) || tg.find(t => t.year < y) || tg[0] || null;
 }
+// Mix design samples are sieved down to 0.075, but the saved target of a stone only has the stone's own sieves. The others come from the
+// mix design(s) the target was made from: the ones saved with it, or (spreadsheet targets) the one or two designs that give its
+// numbers; if none does, the latest design up to the target's year. The saved numbers always win.
+function mixFullTarget(m, t) {
+  if (!t) return t;
+  const v = t.values || {}, all = mixDesigns(m).slice().reverse(), isN = x => typeof x === 'number', b = v._basis;   // newest first
+  const mean = (ds, k) => { const x = ds.map(d => d.values?.[k]).filter(isN); return x.length ? x.reduce((p, q) => p + q, 0) / x.length : null; };   // like Excel, a blank doesn't count
+  let ds = b?.source === 'mix' ? b.designs.map(d => { const x = db.tests.find(y => y.id === d.id); return x ? { values: x.results } : all.find(y => y.id === d.id); }).filter(Boolean) : [];
+  if (!ds.length) {
+    const own = Object.keys(v).filter(k => !isNaN(+k) && isN(v[k]) && +k < 13);   // the big sieves are mostly 100 and say nothing
+    const fits = x => own.length > 2 && own.every(k => { const a = mean(x, k); return a !== null && Math.abs(a - v[k]) < 0.101; });
+    const pairs = all.flatMap((d, i) => all.slice(i + 1).map(e => [d, e]));
+    ds = all.map(d => [d]).concat(pairs).find(fits) || mixByYear(m).filter(d => d.year <= t.year && isN(d.values?.['2.36'])).slice(0, 1);
+  }
+  const fill = {}; wsKeys(m, 'dual').forEach(k => { const a = mean(ds, k); if (!isN(v[k]) && a !== null) fill[k] = a; });
+  return { ...t, values: { ...fill, ...v } };
+}
 function wsRead() {   // copy every input into ws
   const v = id => document.getElementById(id)?.value ?? '';
   if (!document.getElementById('ws-root')) return;
@@ -1448,6 +1467,13 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
   const next = wsNextCell(el, side, fwd, isCell);
   if (next) { next.focus(); next.select(); }
+});
+// Mix design layout: Tab goes down sample A and then down sample B (Shift + Tab goes back up), not across to the other sample.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || !e.target.closest?.('#ws-root') || !e.target.classList.contains('wsd')) return;
+  const all = [...document.querySelectorAll('#ws-root .wsd')].filter(i => !i.disabled), col = ['0', '1'].flatMap(s => all.filter(i => i.dataset.s === s));
+  const next = col[col.indexOf(e.target) + (e.shiftKey ? -1 : 1)];
+  if (next) { e.preventDefault(); next.focus(); next.select(); }
 });
 function wsNextCell(el, side, fwd, isCell) {
   if (!side && el.classList.contains('wsg')) {   // granular form: coarse pan ↔ fine 4.75, fine pan ↔ crushed / asphalt coated
@@ -1510,7 +1536,7 @@ function wsCalc() {   // refresh the calculated cells only (keeps the cursor whe
   if (w) w.innerHTML = c.warn.length ? `<div class="info-note ws-warn">${c.warn.map(esc).join('<br>')}</div>` : '';
   const ch = document.getElementById('ws-chart');
   if (ch) {
-    const t = wsTargetFor(m, ws.date_sampled);
+    const t = ws.method === 'dual' ? mixFullTarget(m, wsTargetFor(m, ws.date_sampled)) : wsTargetFor(m, ws.date_sampled);
     const tv = {}; if (t) Object.keys(t.values || {}).forEach(k => { if (typeof t.values[k] === 'number' && !isNaN(+k)) tv[k] = t.values[k]; });
     const specs = {}; const rc = wsRowsCfg(m); wsKeys(m, ws.method).forEach(k => { const sp = parseSpec(rc[k]?.spec); if (sp) specs[k] = sp; });
     const shown = {}; Object.entries(c.pass).forEach(([k, v]) => shown[k] = +roundUp(v, 1));
@@ -1537,7 +1563,7 @@ function wsDualBody(m, w, t, { ro = '', view = null } = {}) {
     return view ? `<span class="wsd-v">${esc(v ?? '')}</span>` : `<input type="number" step="any" min="0" class="wsd" data-s="${s}" data-f="${f}" ${k ? `data-k="${k}"` : ''} value="${esc(v ?? '')}" oninput="wsInput()" ${ro}>`; };
   const cell = (id, v, cls = 'calc', d = 1) => `<td class="${cls}" ${view ? '' : `id="${id}"`}>${view ? fx(v, d) : ''}</td>`;
   const keys = wsKeys(m, 'dual'), props = wsPropsFor(m, 'dual'), ent = view ? 'calc entered' : '';
-  const tgt = k => t && typeof t.values?.[k] === 'number' ? roundUp(t.values[k], tgtDec(k)) : '';
+  const tgt = k => esc(tgtFmt(k, t?.values?.[k]));   // a few targets are text, like < 1.0
   const more = k => { if (!view) return ''; const x = view.dv[k]; return `<td class="${x ? 'dv-cell-' + x.level : ''}">${x ? devSigned(k, x.dev) : ''}</td><td class="muted2">${x ? '±' + x.lim : ''}</td>`; };
   const none = view ? '<td></td><td></td>' : '';
   return `<div class="ws-body ws-dual">
@@ -1628,7 +1654,7 @@ function renderWorksheet() {
     else if (w.status === 'approved') buttons = `<button class="btn btn-primary" onclick="wsSave('approved')">Save changes</button>`;
     else buttons = `<button class="btn btn-primary" onclick="wsSave('pending')">${w.status === 'pending' ? 'Update and keep for approval' : 'Send for approval'}</button>`;
   }
-  const body = meth === 'gran' ? wsGranBody(m, w, rc, { ro }) : w.method === 'dual' ? wsDualBody(m, w, t, { ro }) : `    <div class="ws-body">
+  const body = meth === 'gran' ? wsGranBody(m, w, rc, { ro }) : w.method === 'dual' ? wsDualBody(m, w, mixFullTarget(m, t), { ro }) : `    <div class="ws-body">
       <div class="ws-mass">
         <div class="form-group"><label>Mass with moisture (g)</label>${inp('ws-wet', w.wet)}</div>
         ${stone ? `
