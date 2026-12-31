@@ -22,6 +22,9 @@ body{font-family:'Segoe UI',system-ui,sans-serif;font-size:14px;background:#f0f3
 /* ── Topbar ─────────────────────────────────────────────────── */
 .topbar{display:flex;align-items:center;gap:18px;padding:10px 28px;background:#fff;border-bottom:3px solid #1f3864;box-shadow:0 2px 16px rgba(31,56,100,0.10)}
 .topbar-logo{height:68px;width:auto;object-fit:contain;flex-shrink:0}
+/* bigger logos (Juan): the images have wide white margins, so they are cropped to keep the bar about the same height */
+#topbar-capital-logo{width:86px;height:72px;object-fit:cover}
+#topbar-ccil-logo{width:116px;height:60px;object-fit:cover;margin-right:-14px}
 .topbar-text{display:flex;flex-direction:column;justify-content:center}
 .topbar-title{font-size:21px;font-weight:900;color:#1f3864;letter-spacing:-0.02em;line-height:1.1}
 .topbar-subtitle{font-size:11px;color:#888;font-weight:500;margin-top:1px}
