@@ -150,6 +150,10 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:#1f3864}
 .ws-head{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
 .ws-body{display:grid;grid-template-columns:250px 1fr;gap:18px;align-items:start}
 @media(max-width:820px){.ws-body{grid-template-columns:1fr}}
+.ws-pass{border:1px dashed #b9c4d6;border-radius:8px;padding:10px 12px;margin-bottom:12px;background:#f8fafd}
+.ws-pass .hint{display:block;margin:2px 0 8px}
+.ws-mass .ws-pass .form-group:last-child{margin-bottom:0}
+.ws-pass>b{font-size:12px;color:#1f3864}
 .ws-mass .form-group{margin-bottom:10px}
 .ws-mass .hint{font-size:11px;color:#888}
 .ws-tbl{width:100%;border-collapse:collapse;font-size:13px}
@@ -897,7 +901,7 @@ function openSummary(id) {
   const props = [...propsOf(m), 'qty'].filter(k => typeof r[k] === 'number' && !['fm', 'moisture', 'ac'].includes(k));   // those three are in the boxes
   const masses = w ? [['Mass with moisture (g)', w.wet], [w.method === 'wash' ? 'Dry mass before washing (g)' : 'Dry mass (g)', w.dry],
     ...(w.method === 'rap' ? [['Mass before extraction (g)', w.ext_before], ['Mass after extraction (g)', w.ext_after]] : []),
-    ...(stone ? [['Dry mass — wash pass (g)', w.wash_dry]] : []), ['Dry mass after washing (g)', w.wash_after], ['Pan, cumulative (g)', w.pan]] : [];
+    ['Dry mass after washing (g)', w.wash_after], ...(wsHasPass(w) ? [['Dry mass — wash pass (g)', w.wash_dry], ['Wash pass after washing (g)', w.wp_after]] : []), ['Pan, cumulative (g)', w.pan]] : [];
   const boxes = [['% Moisture', comp ? comp.moisture : r.moisture, 1], ['% AC', comp ? comp.ac : r.ac, 2],
     ...(comp ? [[stone ? 'Loss by washing %' : '% Washed out', comp.washLoss, 1], ['% Loss (< 0.3)', comp.sieveLoss, 2]] : []), ['FM', comp?.fm ?? r.fm, 2]]
     .filter(b => b[1] !== null && b[1] !== undefined);
@@ -924,7 +928,7 @@ function openSummary(id) {
       ${f('am / pm', t.am_pm)}${f('Description', t.description)}${f('Sampled by', w?.sampled_by)}
       ${f('Tested by', w?.tested_by || t.created_by)}${f('Sent for approval', a.submitted_at ? `${a.submitted_by || ''} · ${fmtDateTime(a.submitted_at)}` : '')}
       ${f('Approved', a.approved_at ? `${a.approved_by || ''} · ${fmtDateTime(a.approved_at)}` : '')}${f('Last changed', a.changed_at ? `${a.changed_by || ''} · ${fmtDateTime(a.changed_at)}` : '')}
-      ${f('Method', w ? { stone: 'Stone — separate wash portion (LS-601)', wash: 'Washed, then sieved (LS-602)', rap: 'RAP — extraction, then sieved' }[w.method] : '')}
+      ${f('Method', w ? { stone: wsHasPass(w) ? 'Stone, separate wash pass (LS-601)' : 'Stone, washed then sieved (LS-601)', wash: 'Washed, then sieved (LS-602)', rap: 'RAP — extraction, then sieved' }[w.method] : '')}
     </div>
     <div class="ws-body">
       <div class="ws-mass ${w ? 'entered-in' : ''}">${masses.map(([l, v]) => f(l, v)).join('')}${props.map(k => f(esc(PROP_LABELS[k] || k), r[k])).join('')}
@@ -1055,7 +1059,9 @@ async function deleteTest() {
 
 // ══════════════════════════════════════════════════════════════════════════════
 // LAB ENTRY (technician enters masses; the app calculates — replaces the Excel "Worksheet" tab)
-//   stone: individual mass retained on a dry-sieved portion + a separate wash-pass portion for 0.075 (LS-601)
+//   stone: cumulative mass retained; 0.075 is the loss by washing (LS-601). Normally one sample is washed and then sieved. For big rocks
+//          (HL8, 19.0 clear, 37.5) a separate portion can be washed: when the optional wash pass is filled in, it replaces the dry mass for the loss by washing.
+//   The method follows from the material; the technician never picks it.
 //   wash : sample washed first, then cumulative mass retained on every sieve down to 0.075 + pan (LS-602)
 //   rap  : moisture, mass before / after extraction (% AC, 2 dec.), then a washed sieve analysis of the
 //          extracted aggregate from 25.0 down to 0.075
@@ -1086,7 +1092,7 @@ function wsNew(m) {
   const counts = typesFor(m.id);
   const common = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
   return { id: null, status: null, approval: null, material_id: m.id, method: wsDefaultMethod(m), sample_type: common || 'Production', date_sampled: todayIso(),
-           sample_location: '', sampled_by: '', comments: '', mix_design: false, wet: '', dry: '', ext_before: '', ext_after: '', wash_dry: '', wash_after: '', pan: '', ret: {}, props: {} };
+           sample_location: '', sampled_by: '', comments: '', mix_design: false, wet: '', dry: '', ext_before: '', ext_after: '', wash_dry: '', wp_after: '', wash_after: '', pan: '', ret: {}, props: {} };
 }
 function wsFromTest(t) {
   const w = t.extra?.worksheet || {};
@@ -1097,7 +1103,8 @@ function wsFromTest(t) {
   }
   let pan = w.pan ?? '';
   if (!w.pan_cum && num(pan) !== null) pan = String(+roundUp(+pan + Math.max(0, ...Object.values(ret).map(v => num(v) ?? 0)), 2));   // saved before the pan was cumulative
-  return Object.assign(wsNew(matById(t.material_id)), w, { pan, id: t.id, status: t.status || 'approved', approval: t.extra?.approval || null,
+  const wp = w.method === 'stone' && w.wp_after === undefined ? { wp_after: w.wash_after ?? '', wash_after: '' } : {};   // saved before the wash pass was optional: the washed mass was always the wash pass
+  return Object.assign(wsNew(matById(t.material_id)), w, wp, { pan, id: t.id, status: t.status || 'approved', approval: t.extra?.approval || null,
     material_id: t.material_id, sample_type: t.sample_type, date_sampled: t.date_sampled,
     sample_location: t.sample_location || '', comments: t.comments || '', mix_design: isMixDesign(t), props: p, ret });
 }
@@ -1123,7 +1130,7 @@ function wsOpen(id) {   // also used by the dashboard
   if (currentView !== 'entry') showView('entry'); else renderView();
   window.scrollTo(0, 0);
 }
-function wsMethod(v) { wsRead(); ws.method = v; ws.ret = {}; renderView(); }
+const wsHasPass = w => w.method === 'stone' && (num(w.wash_dry) !== null || num(w.wp_after) !== null);   // a separate portion was washed
 const num = v => (v === '' || v === null || v === undefined || isNaN(+v)) ? null : +v;
 // can the current user change this test?
 function wsEditable(w) {
@@ -1151,7 +1158,9 @@ function wsCompute(m, w) {
       if (c !== null) cum = c;
       if (p !== null) out.pass[k] = p;
     });
-    const wd = num(w.wash_dry), wa = num(w.wash_after);
+    const pass = wsHasPass(w), da = num(w.wash_after);
+    const wd = pass ? num(w.wash_dry) : dry, wa = pass ? num(w.wp_after) : da;
+    if (da !== null && dry && da > dry && pass) out.warn.push('Dry mass after washing is more than the dry mass.');
     if (wd && wa !== null) {
       out.washLoss = (wd - wa) / wd * 100;
       if (keys.includes('0.075')) { out.pass['0.075'] = out.washLoss; out.rows['0.075'] = { pass: out.washLoss }; }
@@ -1159,7 +1168,8 @@ function wsCompute(m, w) {
     }
     const pan = num(w.pan);
     if (pan !== null) { out.panInd = pan - cum; if (pan < cum - 1e-9) out.warn.push('Cumulative mass on the PAN is less than on the sieve above.'); }
-    if (dry && pan !== null) out.sieveLoss = (dry - pan) / dry * 100;   // the pan is cumulative: everything recovered
+    const sieved = da !== null ? da : pass ? dry : null;   // what went on the sieves: the washed sample, or the unwashed one when a separate portion was washed
+    if (sieved && pan !== null) out.sieveLoss = (sieved - pan) / sieved * 100;   // the pan is cumulative: everything recovered
   } else {
     let base = dry;   // mass the % retained is based on
     if (w.method === 'rap') {
@@ -1215,7 +1225,7 @@ function wsRead() {   // copy every input into ws
   const v = id => document.getElementById(id)?.value ?? '';
   if (!document.getElementById('ws-root')) return;
   Object.assign(ws, { sample_type: v('ws-type'), date_sampled: v('ws-date'), sample_location: v('ws-loc'), sampled_by: v('ws-by'), comments: v('ws-com'), mix_design: !!document.getElementById('ws-mix')?.checked,
-    wet: v('ws-wet'), dry: v('ws-dry'), ext_before: v('ws-eb'), ext_after: v('ws-ea'), wash_dry: v('ws-wd'), wash_after: v('ws-wa'), pan: v('ws-pan') });
+    wet: v('ws-wet'), dry: v('ws-dry'), ext_before: v('ws-eb'), ext_after: v('ws-ea'), wash_dry: v('ws-wd'), wp_after: v('ws-wpa'), wash_after: v('ws-wa'), pan: v('ws-pan') });
   ws.ret = {}; document.querySelectorAll('.ws-ret').forEach(i => { if (i.value !== '') ws.ret[i.dataset.k] = i.value; });
   ws.props = {}; document.querySelectorAll('.ws-prop').forEach(i => { if (i.value !== '') ws.props[i.dataset.k] = i.value; });
 }
@@ -1334,10 +1344,6 @@ function renderWorksheet() {
   <div class="card no-print">
     <div class="mat-bar">
       ${materialSelect('ws-mat', m.id, 'wsChange')}
-      <div class="form-group"><label>Method</label><select id="ws-method" onchange="wsMethod(this.value)" ${ro}>
-        <option value="stone" ${stone ? 'selected' : ''}>Stone — separate wash portion (LS-601)</option>
-        <option value="wash" ${meth === 'wash' ? 'selected' : ''}>Washed, then sieved (LS-602)</option>
-        <option value="rap" ${rap ? 'selected' : ''}>RAP — extraction, then sieved</option></select></div>
       <button class="btn" onclick="wsReset()">New test</button>
       <button class="btn" onclick="window.print()">Print</button>
       <button class="btn" onclick="wmOpen('${esc(m.id)}')">Blank worksheet</button>
@@ -1362,8 +1368,10 @@ function renderWorksheet() {
         <div class="form-group"><label>Mass with moisture (g)</label>${inp('ws-wet', w.wet)}</div>
         ${stone ? `
         <div class="form-group"><label>Dry mass (g)</label>${inp('ws-dry', w.dry)}<span class="hint">Used for the gradation</span></div>
-        <div class="form-group"><label>Dry mass — wash pass (g)</label>${inp('ws-wd', w.wash_dry)}<span class="hint">Separate portion, 2,500 g min.</span></div>
-        <div class="form-group"><label>Dry mass after washing (g)</label>${inp('ws-wa', w.wash_after)}</div>` : rap ? `
+        <div class="form-group"><label>Dry mass after washing (g)</label>${inp('ws-wa', w.wash_after)}<span class="hint">Leave empty if you use the wash pass</span></div>
+        <div class="ws-pass"><b>Wash pass (optional)</b><span class="hint">Only when a separate portion is washed, for example HL8 or 19.0 mm clear.</span>
+          <div class="form-group"><label>Dry mass — wash pass (g)</label>${inp('ws-wd', w.wash_dry)}<span class="hint">2,500 g min.</span></div>
+          <div class="form-group"><label>Wash pass after washing (g)</label>${inp('ws-wpa', w.wp_after)}</div></div>` : rap ? `
         <div class="form-group"><label>Dry mass (g)</label>${inp('ws-dry', w.dry)}<span class="hint">For % moisture</span></div>
         <div class="form-group"><label>Mass before extraction (g)</label>${inp('ws-eb', w.ext_before)}</div>
         <div class="form-group"><label>Mass after extraction (g)</label>${inp('ws-ea', w.ext_after)}<span class="hint">Used for % AC and the gradation</span></div>
@@ -1421,7 +1429,7 @@ function wsPrintLeft(m, w, c) {   // details, masses and results of a Lab Entry 
     w.mix_design ? row('Mix Design Sample', 'Yes') : '', gap,
     row('Mass with Moisture', g(w.wet)), row(w.method === 'wash' ? 'Dry Mass before Washing' : 'Dry Mass', g(w.dry)),
     w.method === 'rap' ? row('Mass before Extraction', g(w.ext_before)) + row('Mass after Extraction', g(w.ext_after)) : '',
-    stone ? row('Dry Mass, Wash Portion', g(w.wash_dry)) : '', row('Dry Mass after Washing', g(w.wash_after)), gap,
+    wsHasPass(w) && num(w.wash_after) === null ? '' : row('Dry Mass after Washing', g(w.wash_after)), wsHasPass(w) ? row('Dry Mass, Wash Pass', g(w.wash_dry)) + row('Wash Pass after Washing', g(w.wp_after)) : '', gap,
     row('% Moisture', pct(c.moisture, 1)), w.method === 'rap' ? row('% AC', pct(c.ac, 2)) : '', row(stone ? 'Loss by Washing' : '% Washed Out', pct(c.washLoss, 1)), row('% Loss (< 0.3)', pct(c.sieveLoss, 2)),
     (m.props || []).includes('fm') && !stone ? row('FM', c.fm === null ? '' : roundUp(c.fm, 2)) : '',
     ...wsPropsFor(m, w.method).map(k => row(PROP_LABELS[k], w.props[k]))].join('');
@@ -1476,7 +1484,7 @@ function wsMissing(m, w) {
   if (!w.sample_type) miss.push('Sample type');
   if (num(w.wet) === null) miss.push('Mass with moisture');
   if (!num(w.dry)) miss.push(w.method === 'wash' ? 'Dry mass before washing' : 'Dry mass');
-  if (w.method === 'stone') { if (!num(w.wash_dry)) miss.push('Dry mass — wash pass'); if (num(w.wash_after) === null) miss.push('Dry mass after washing'); }
+  if (wsHasPass(w)) { if (!num(w.wash_dry)) miss.push('Dry mass — wash pass'); if (num(w.wp_after) === null) miss.push('Wash pass after washing'); }
   else {
     if (w.method === 'rap') { if (!num(w.ext_before)) miss.push('Mass before extraction'); if (!num(w.ext_after)) miss.push('Mass after extraction'); }
     if (num(w.wash_after) === null) miss.push('Dry mass after washing');
@@ -1500,7 +1508,7 @@ async function wsSave(mode) {   // mode: 'pending' (send / keep for approval), '
   const prev = ws.id ? db.tests.find(x => x.id === ws.id) : null;
   if (prev?.results?.qty !== undefined) res.qty = prev.results.qty;
   const now = new Date().toISOString();
-  const worksheet = { method: ws.method, wet: ws.wet, dry: ws.dry, ext_before: ws.ext_before, ext_after: ws.ext_after, wash_dry: ws.wash_dry, wash_after: ws.wash_after,
+  const worksheet = { method: ws.method, wet: ws.wet, dry: ws.dry, ext_before: ws.ext_before, ext_after: ws.ext_after, wash_dry: ws.wash_dry, wp_after: ws.wp_after, wash_after: ws.wash_after,
                       pan: ws.pan, ret: ws.ret, cum: true, pan_cum: true, sampled_by: ws.sampled_by, tested_by: prev?.extra?.worksheet?.tested_by || currentUser.name };
   let approval = Object.assign({}, prev?.extra?.approval || {});
   let status = prev?.status || 'pending';
