@@ -1143,7 +1143,7 @@ function wsDefaultMethod(m) {
 const DUAL_FORM = ['26.5', '25', '19', '16', '13.2', '12.5', '9.5', '6.7', ...FINE_STACK];   // sieves on the paper mix design form
 const GRAN_COARSE = ['150', '106', '75', '63', '53', '37.5', '26.5', '19', '16', '13.2', '9.5', '6.7', '4.75'];   // sieves on the paper granular form
 const wsGranCoarse = m => { const top = Math.max(...(m.sieves || []).map(Number), 4.75); return GRAN_COARSE.filter(k => +k <= top); };
-const wsBlankGran = () => ({ total: '', m26: '', fines: '', after: '', pan: '', fpan: '', ret: {}, fret: {}, cs: '', cc: '', as: '', ac: '' });
+const wsBlankGran = () => ({ total: '', fines: '', after: '', pan: '', fpan: '', ret: {}, fret: {}, cs: '', cc: '', as: '', ac: '' });
 const wsCanDual = m => !['rap', 'granular'].includes(m.family);
 const wsDualNeed = m => [...new Set([...(m.sieves || []), ...FINE_STACK])];                  // the ones that count for this material
 function wsKeys(m, method) {
@@ -1266,7 +1266,6 @@ function wsComputeGran(m, w) {
   if (pan !== null) { out.panInd = pan - cLast; if (pan < cLast - 1e-9) out.warn.push('Coarse: cumulative mass on the PAN is less than on the sieve above.'); }
   if (fpan !== null && fpan < fLast - 1e-9) out.warn.push('Fine: cumulative mass on the PAN is less than on the sieve above.');
   if (fines && after !== null) { out.washLoss = (fines - after) / fines * 100; if (after > fines) out.warn.push('Mass of fines after washing is more than before washing.'); }
-  if (num(g.m26) !== null && total !== null && +g.m26 > total) out.warn.push('Mass pass 26.5 mm is more than the total sample mass.');
   if (out.m475 !== null && fines !== null && fines > out.m475) out.warn.push('Mass of fines is more than the mass passing the 4.75.');
   out.cLoss = total && pan !== null ? (total - pan) / total * 100 : null;
   out.fLoss = after && fpan !== null ? (after - fpan) / after * 100 : null;
@@ -1530,7 +1529,7 @@ function wsGranBody(m, w, rc, { ro = '', view = false } = {}) {
       <tr><td class="k">Mass of sample (g)</td><td class="${ent}">${inp(f1)}</td></tr><tr><td class="k">${l2}</td><td class="${ent}">${inp(f2)}</td></tr>
       <tr><td class="k">${l3}</td>${cell(`wsg-${k}`, c?.props[k], 'calc pass')}</tr><tr><td class="k">Specification</td><td><span class="muted">${esc(wsSpecTxt(rc, k)) || '—'}</span> ${view ? `<b>${wsSpecCell(rc, k, c.props[k])}</b>` : `<b id="wsg-s-${k}"></b>`}</td></tr></tbody></table>`;
   return `<div class="ws-body ws-dual">
-    <div class="ws-head ws-mass wsg-mass ${view ? 'entered-in' : ''}">${mass('total', 'Total sample mass, dry (g)', '10 kg min.')}${mass('m26', 'Mass pass 26.5 mm, prior to sieving (g)', 'Optional')}${mass('fines', 'Mass of fines (g)', '250 to 300 g')}${mass('after', 'Mass of fines after washing (g)')}</div>
+    <div class="ws-head ws-mass wsg-mass ${view ? 'entered-in' : ''}">${mass('total', 'Total sample mass, dry (g)', '10 kg min.')}${mass('fines', 'Mass of fines (g)', '250 to 300 g')}${mass('after', 'Mass of fines after washing (g)')}</div>
     <table class="ws-tbl wsg-tbl"><thead><tr><th colspan="6" class="wsg-cap">Coarse aggregate (LS-602)</th></tr>
       <tr><th>Sieve size</th><th>Individual mass retained (g)</th><th>Cumulative mass retained (g)</th><th>% Passing, total sample</th><th>Specification</th><th>Meets spec.</th></tr></thead><tbody>
       ${wsGranCoarse(m).map(k => `<tr><td class="k">${sieveLabel(k)}</td>${cell(`wsg-i-${k}`, c?.rows[k]?.ind)}<td class="${ent}">${inp('ret', k)}</td>${cell(`wsg-p-${k}`, c?.rows[k]?.pass, 'calc pass')}${spec(`wsg-s-${k}`, k, c?.rows[k]?.pass)}</tr>`).join('')}
@@ -1701,7 +1700,7 @@ function wsGranPage(m, w, { verdict = '' } = {}) {
     <table class="gfp-h"><tr>${bx('Material Type', m.name)}${bx('Supplier', m.supplier)}${bx('Source', m.source)}${bx('Sample Location', empty ? '' : w.sample_location)}</tr>
       <tr>${bx('Date Sampled', empty ? '' : fmtDate(w.date_sampled))}${bx('Sampled By', empty ? '' : w.sampled_by)}${bx('Date Tested', empty || !w.date_tested ? '' : fmtDate(w.date_tested))}${bx('Technician', empty ? '' : saved?.extra?.worksheet?.tested_by || currentUser?.name)}</tr></table>
     <div class="mdp-t">${types.concat(st && !types.includes(st) ? [st] : []).map(x => chk(x, x === st)).join('')}</div>
-    <table class="gfp-h"><tr>${bx('Total Sample Mass (dry)', g.total, 'g')}${bx('Mass Pass 26.5mm (prior to sieving)', g.m26, 'g')}${bx('Mass of Fines', g.fines, 'g')}${bx('Mass of Fines (after washing)', g.after, 'g')}</tr></table>
+    <table class="gfp-h"><tr>${bx('Total Sample Mass (dry)', g.total, 'g')}${bx('Mass of Fines', g.fines, 'g')}${bx('Mass of Fines (after washing)', g.after, 'g')}</tr></table>
     <div class="gfp-2"><table class="rpt-tbl thick"><tr><th colspan="6" class="gfp-cap">COARSE AGGREGATE (LS-602)</th></tr>
       <tr><th>Sieve<br>Size</th><th>Individual Mass<br>Retained (g)</th><th>Cumulative Mass<br>Retained (g)</th><th>% Passing<br>(Total Sample)</th><th>Specification</th><th>Meets</th></tr>
       ${wsGranCoarse(m).map(k => `<tr><td>${sieveLabel(k)}</td><td>${fx(c.rows[k]?.ind)}</td><td>${e(g.ret[k])}</td><td><b>${fx(c.rows[k]?.pass)}</b></td>${sp(k, c.rows[k]?.pass)}</tr>`).join('')}
