@@ -603,10 +603,11 @@ function materialSelect(id, value, handler) {
   const hist = src => db.materials.filter(m => m.supplier === cur.supplier && m.source === src).every(m => m.active === false);
   const opt = (v, label, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(label)}</option>`;
   return `<div class="form-group"><label>Supplier</label><select id="${id}-sup" onchange="cascadePick('${id}','sup','${handler}')">${sups.map(x => opt(x, x, x === cur.supplier)).join('')}</select></div>
-    <div class="form-group"><label>Source</label><select id="${id}-src" onchange="cascadePick('${id}','src','${handler}')">${srcs.map(x => opt(x, x + (hist(x) ? ' (history)' : ''), x === cur.source)).join('')}</select></div>
+    <div class="form-group"><label>Source</label><select id="${id}-src" onchange="cascadePick('${id}','src','${handler}')">${srcs.map(x => opt(x, x + (hist(x) ? ' (history)' : ''), x === cur.source)).join('')}${id === 'ws-mat' && cur.supplier === SITE_SUPPLIER && !isViewOnly() ? '<option value="__new">+ Add new source…</option>' : ''}</select></div>
     <div class="form-group" style="min-width:240px"><label>Material</label><select id="${id}" onchange="${handler}()">${mats.map(m => opt(m.id, m.name, m.id === cur.id)).join('')}</select></div>`;
 }
 function cascadePick(id, level, handler) {
+  if (level === 'src' && document.getElementById(id + '-src').value === '__new') { srcOpen(); return; }
   const sup = document.getElementById(id + '-sup').value;
   let pool = db.materials.filter(m => m.supplier === sup);
   if (level === 'src') pool = pool.filter(m => m.source === document.getElementById(id + '-src').value);
@@ -1169,7 +1170,7 @@ function wsNew(m) {
   const counts = typesFor(m.id);
   const common = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
   const method = wsDefaultMethod(m);
-  return { id: null, status: null, approval: null, material_id: m.id, method, ...(method === 'gran' ? { g: wsBlankGran(), date_tested: todayIso() } : {}), sample_type: common || 'Production', date_sampled: todayIso(),
+  return { id: null, status: null, approval: null, material_id: m.id, method, ...(method === 'gran' ? { g: wsBlankGran(), date_tested: todayIso() } : {}), sample_type: common || (isSite(m) ? 'Field' : 'Production'), date_sampled: todayIso(),
            sample_location: '', sampled_by: '', comments: '', mix_design: false, wet: '', dry: '', ext_before: '', ext_after: '', wash_dry: '', wp_after: '', wash_after: '', pan: '', ret: {}, props: {} };
 }
 function wsFromTest(t) {
@@ -1195,6 +1196,50 @@ function wsChange() {   // supplier / source / material picker
   const id = document.getElementById('ws-mat').value;
   if (id !== ui.materialId && wsDirty && !confirm('Switch material? The numbers typed on this test will be cleared.')) { renderView(); return; }
   ui.materialId = id; saveUi(); ws = null; renderView();
+}
+// Custom sources: a property or job site being investigated. Each one is a row in agg_materials with a single unclassified granular
+// (report_cfg.site), and every test hole is one test of it. They have no target and stay apart from the pits' records.
+const SITE_SUPPLIER = 'Capital Paving Inc.';
+const isSite = m => !!m?.report_cfg?.site;
+function srcOpen(id) {   // no id = add a new one
+  const m = id ? matById(id) : null, cur = matById(ui.materialId), empty = m && !db.tests.some(t => t.material_id === m.id);
+  document.getElementById('ws-mat-src').value = cur.source;   // cancelling leaves the menu where it was
+  document.getElementById('modal-root').innerHTML = `<div class="modal-bg"><div class="modal" id="src-root">
+    <div class="section-title">${m ? 'Rename source' : 'Add new source'}</div>
+    <div class="form-group"><label>Property or job site name</label><input id="src-name" maxlength="80" value="${esc(m?.source || '')}" onkeydown="if(event.key==='Enter')srcSave(${m ? `'${esc(m.id)}'` : ''})"></div>
+    <div id="src-msg"></div>
+    <div class="row" style="margin-top:14px"><button class="btn btn-primary" id="src-ok" onclick="srcSave(${m ? `'${esc(m.id)}'` : ''})">${m ? 'Save' : 'Add source'}</button><button class="btn" onclick="closeModal()">Cancel</button>
+      ${empty ? `<button class="btn btn-danger" style="margin-left:auto" onclick="srcDelete('${esc(m.id)}')">Delete source</button>` : ''}</div></div></div>`;
+  document.getElementById('src-name').focus();
+}
+async function srcSave(id) {
+  const name = document.getElementById('src-name').value.trim().replace(/\s+/g, ' '), btn = document.getElementById('src-ok');
+  const say = t => { document.getElementById('src-msg').innerHTML = `<div class="msg-err">${esc(t)}</div>`; };
+  if (btn.disabled) return;
+  if (!name) { say('Type the name of the property or job site.'); return; }
+  const cur = matById(id || ui.materialId), supplier = id ? cur.supplier : SITE_SUPPLIER;
+  if (db.materials.some(m => m.id !== id && m.supplier === supplier && m.source.toLowerCase() === name.toLowerCase())) { say('That source is already in the list.'); return; }
+  if (!id && wsDirty && !confirm('Switch to the new source? The numbers typed on this test will be cleared.')) return;
+  const who = { updated_by: currentUser.name, updated_at: new Date().toISOString() };
+  btn.disabled = true;
+  const out = id ? await _db.from('agg_materials').update({ source: name, ...who }).eq('id', id).select()
+    : await _db.from('agg_materials').insert({ id: `site-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}-${Date.now().toString(36)}`, supplier, source: name, name: 'Granular', family: 'granular',
+        sieves: Object.keys(GRAN_OPSS).sort((a, b) => b - a), props: ['aspcoated', 'crushed'], report_cfg: { site: true, reports: {} }, active: true, sort: 9000, ...who }).select();
+  btn.disabled = false;
+  if (out.error || !out.data?.length) { say(out.error?.message || 'It could not be saved. Sync and try again.'); return; }
+  if (id) wsRead();   // keep what was typed on the test
+  else { ws = null; wsDirty = false; ui.materialId = out.data[0].id; saveUi(); }
+  db.materials = id ? db.materials.map(m => m.id === id ? out.data[0] : m) : db.materials.concat(out.data[0]);
+  closeModal(); renderView();
+}
+async function srcDelete(id) {   // only offered while it has no tests; the database refuses it too if another computer added one
+  if (!confirm(`Delete the source "${matById(id).source}"? This can't be undone.`)) return;
+  const { error } = await _db.from('agg_materials').delete().eq('id', id);
+  if (error) { document.getElementById('src-msg').innerHTML = `<div class="msg-err">${esc(error.message)}</div>`; return; }
+  const sup = matById(id).supplier;
+  db.materials = db.materials.filter(m => m.id !== id);
+  ui.materialId = (db.materials.find(m => m.supplier === sup && m.active !== false) || db.materials[0]).id; saveUi();
+  ws = null; wsDirty = false; closeModal(); renderView();
 }
 function wsReset() {
   if (wsDirty && !confirm('Start a new test? The numbers typed on this one will be cleared.')) return;
@@ -1623,7 +1668,8 @@ function renderWorksheet() {
       <button class="btn ${w.mix_design ? 'btn-primary' : ''}" aria-pressed="${!!w.mix_design}" onclick="wsMix()" ${ro} title="${wsCanDual(m) ? 'Two gradings, A and B; the result is the average' : 'Marks this test as a mix design sample'}">${w.mix_design ? '✓ ' : ''}Mix design sample</button>
       <button class="btn" onclick="wsReset()">New test</button>
       <button class="btn" onclick="window.print()">Print</button>
-      ${meth === 'dual' ? '<button class="btn" onclick="wsPrintBlank()">Blank mix design form</button>' : `<button class="btn" onclick="wmOpen('${esc(m.id)}')">Blank worksheet</button>${meth === 'gran' ? '<button class="btn" onclick="wsPrintBlank()">Blank granular form</button>' : ''}`}
+      ${meth === 'dual' ? '<button class="btn" onclick="wsPrintBlank()">Blank mix design form</button>' : `${isSite(m) ? '' : `<button class="btn" onclick="wmOpen('${esc(m.id)}')">Blank worksheet</button>`}${meth === 'gran' ? '<button class="btn" onclick="wsPrintBlank()">Blank granular form</button>' : ''}`}
+      ${isSite(m) && !isViewOnly() ? `<button class="btn" onclick="srcOpen('${esc(m.id)}')">Rename source</button>` : ''}
     </div>
     ${tgtWarn(m)}
   </div>
@@ -1636,7 +1682,7 @@ function renderWorksheet() {
       <div class="form-group"><label>Supplier</label><input value="${esc(m.supplier)}" disabled></div>
       <div class="form-group"><label>Source</label><input value="${esc(m.source)}" disabled></div>
       <div class="form-group"><label>Date sampled</label><input type="date" id="ws-date" value="${val(w.date_sampled)}" oninput="wsInput()" onchange="wsRead();renderView()" ${ro}></div>
-      <div class="form-group"><label>Sample location</label><input id="ws-loc" value="${val(w.sample_location)}" placeholder="e.g. Stockpile #3, Belt" oninput="wsInput()" ${ro}></div>
+      <div class="form-group"><label>${isSite(m) ? 'Test hole / location' : 'Sample location'}</label><input id="ws-loc" value="${val(w.sample_location)}" placeholder="${isSite(m) ? '' : 'e.g. Stockpile #3, Belt'}" oninput="wsInput()" ${ro}></div>
       <div class="form-group"><label>Sample type</label><select id="ws-type" onchange="wsInput()" ${ro}>${types.map(x => `<option ${x === w.sample_type ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
       <div class="form-group"><label>Sampled by</label><input id="ws-by" value="${val(w.sampled_by)}" oninput="wsInput()" ${ro}></div>${meth === 'dual' || meth === 'gran' ? `
       <div class="form-group"><label>Date tested</label><input type="date" id="ws-tested" value="${val(w.date_tested)}" oninput="wsInput()" ${ro}></div>` : ''}
@@ -1690,12 +1736,12 @@ function wsGranPage(m, w, { verdict = '' } = {}) {
   const bx = (l, v, u) => `<td><span>${l}</span><b>${e(v)}${u ? `<i>${u}</i>` : ''}</b></td>`, chk = (l, on) => `<span class="mdp-c">${esc(l)} Sample<i>${on ? '✓' : ''}</i></span>`;
   const crit = '<th colspan="5" class="gfp-cap opss1">OPSS 1010</th>', crit2 = '<th rowspan="2" class="opss1">A</th><th colspan="3">B</th><th rowspan="2">SSM</th>', crit3 = '<th>Type I</th><th>Type II</th><th>* Type III</th>';
   const has = p => (m.props || []).includes(p);
-  const part = (k, a, b, t, l2, l3) => !has(k) ? '' : `<table class="rpt-tbl thick"><tr><th colspan="2" class="gfp-cap">${t}</th></tr><tr><td>Mass of Sample (g)</td><td>${e(g[a])}</td></tr><tr><td>${l2}</td><td>${e(g[b])}</td></tr><tr><td>${l3} (${esc(wsSpecTxt(rc, k)) || '-'})</td><td><b>${fx(c.props[k])}</b></td></tr></table>`;
+  const part = (k, a, b, t, l2, l3) => !has(k) ? '' : `<table class="rpt-tbl thick"><tr><th colspan="2" class="gfp-cap">${t}</th></tr><tr><td>Mass of Sample (g)</td><td>${e(g[a])}</td></tr><tr><td>${l2}</td><td>${e(g[b])}</td></tr><tr><td>${l3}${wsSpecTxt(rc, k) ? ` (${esc(wsSpecTxt(rc, k))})` : ''}</td><td><b>${fx(c.props[k])}</b></td></tr></table>`;
   const shown = {}, specs = {}; if (!empty) Object.entries(c.pass).forEach(([k, v]) => shown[k] = +roundUp(v, 1)); wsKeys(m, 'gran').forEach(k => { const x = parseSpec(rc[k]?.spec); if (x) specs[k] = x; });
   return `<div class="rpt-page wsp gfp ${empty ? 'gfp-blank' : ''}">
     <div class="rpt-head"><div class="rpt-logo"><img src="${CAPITAL_LOGO}"></div><div class="rpt-title">Aggregate Sieve Analysis<br>Granular Base &amp; Subbase Material</div></div>
     ${verdict ? `<div class="wsp-verdict">${verdict}</div>` : ''}
-    <table class="gfp-h"><tr>${bx('Material Type', m.name)}${bx('Supplier', m.supplier)}${bx('Source', m.source)}${bx('Sample Location', empty ? '' : w.sample_location)}</tr>
+    <table class="gfp-h"><tr>${bx('Material Type', m.name)}${bx('Supplier', m.supplier)}${bx('Source', m.source)}${bx(isSite(m) ? 'Test Hole / Location' : 'Sample Location', empty ? '' : w.sample_location)}</tr>
       <tr>${bx('Date Sampled', empty ? '' : fmtDate(w.date_sampled))}${bx('Sampled By', empty ? '' : w.sampled_by)}${bx('Date Tested', empty || !w.date_tested ? '' : fmtDate(w.date_tested))}${bx('Technician', empty ? '' : saved?.extra?.worksheet?.tested_by || currentUser?.name)}</tr></table>
     <div class="mdp-t">${types.concat(st && !types.includes(st) ? [st] : []).map(x => chk(x, x === st)).join('')}</div>
     <table class="gfp-h"><tr>${bx('Total Sample Mass (dry)', g.total, 'g')}${bx('Mass of Fines', g.fines, 'g')}${bx('Mass of Fines (after washing)', g.after, 'g')}</tr></table>
@@ -1709,7 +1755,7 @@ function wsGranPage(m, w, { verdict = '' } = {}) {
       <tr><td>Pan</td><td>${e(g.fpan)}</td><td colspan="7">${empty ? '' : `% Loss: ${fx(c.fLoss, 2)}`}</td></tr></table><div class="gfp-note">${GRAN_NOTE} &nbsp; OPSS 1010 (Apr. 2004) and SP 110S13 (Aug. 2007)</div></div>
     ${has('crushed') || has('aspcoated') ? `<div class="gfp-p">${part('crushed', 'cs', 'cc', 'PERCENT CRUSHED PARTICLES (LS-607)', 'Mass of Crushed Particles (g)', '% Crushed Particles')}${part('aspcoated', 'as', 'ac', 'PERCENT ASPHALT COATED PARTICLES (LS-621)', 'Mass of Asp. Coated Particles (g)', '% Asphalt Coated Particles')}</div>` : ''}
     ${empty ? '<div class="gfp-sign"><span>Technician: ____________________</span><span>Checked: ____________________</span></div>' : `<div class="wsp-cbox gfp-c"><div class="wsp-chart">${gradingChart(shown, specs, null)}</div></div>
-    <div class="mdp-st">Status: <b>${esc(prStatus(w.status, w.approval))}</b> · Solid: this test · grey: specification limits</div>`}
+    <div class="mdp-st">Status: <b>${esc(prStatus(w.status, w.approval))}</b>${Object.keys(specs).length ? ' · Solid: this test · grey: specification limits' : ''}</div>`}
     ${w.comments ? `<div class="wsp-com"><b>Comments:</b> ${esc(w.comments)}</div>` : ''}
     <div class="rpt-ccil" style="background-image:url('${CCIL_LOGO}')"></div>
   </div>`;
@@ -1793,7 +1839,7 @@ function sumTrendPage(t, m) {
 function wsMissing(m, w) {
   const miss = [];
   if (!w.date_sampled) miss.push('Date sampled');
-  if (!w.sample_location.trim()) miss.push('Sample location');
+  if (!w.sample_location.trim()) miss.push(isSite(m) ? 'Test hole / location' : 'Sample location');
   if (!w.sample_type) miss.push('Sample type');
   if (w.method === 'gran') {
     const g = w.g, coarse = GRAN_COARSE, first = coarse.find(k => num(g.ret[k]) !== null), ffirst = FINE_STACK.find(k => num(g.fret[k]) !== null);
@@ -1962,6 +2008,7 @@ function startDashPoll() {
       q = q.gt('updated_at', new Date(new Date(dashSince) - 10 * 6e4).toISOString());   // 10 min overlap in case a PC clock is a little behind
       const { data, error } = await q.limit(500);
       if (error || !data?.length) return;
+      if (data.some(t => !matById(t.material_id))) db.materials = await fetchAll('agg_materials', 'sort');   // a source added on another computer
       const known = new Map(db.tests.map(t => [t.id, t.updated_at]));
       if (!data.some(t => known.get(t.id) !== t.updated_at)) return;   // nothing new
       const ids = new Set(data.map(t => t.id));
@@ -2301,7 +2348,7 @@ function mixSampled(m, year) {
     && (mixSampleYear(t) === year || (t.date_sampled >= `${year - 1}-09-01` && t.date_sampled < `${year}-01-01`)));
 }
 function tgtOverview() {   // the count covers only the materials sampled for the season's mix designs; the rest are listed below by the age of their target
-  const f = tgtSeason(), all = db.materials.filter(m => m.active !== false), by = { new: [], prev: [], old: [], none: [], spec: [] };
+  const f = tgtSeason(), all = db.materials.filter(m => m.active !== false && !isSite(m)), by = { new: [], prev: [], old: [], none: [], spec: [] };
   all.forEach(m => by[tgtStatus(m).s].push(m));
   const smp = new Set(all.filter(m => mixSampled(m, f))), miss = ['prev', 'old', 'none', 'spec'].flatMap(s => by[s].filter(m => smp.has(m))), rest = s => by[s].filter(m => !smp.has(m)), n = miss.length;
   const title = !smp.size ? `No materials sampled for the ${f} mix designs yet` : n ? `${n} material${n > 1 ? 's' : ''} still need${n > 1 ? '' : 's'} a ${f} target` : `All ${smp.size} materials sampled for the ${f} mix designs have a target`;
