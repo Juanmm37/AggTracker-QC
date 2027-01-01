@@ -491,7 +491,7 @@ async function boot() {
     document.getElementById('main-app').style.display = 'none';
     return;
   }
-  const { data: userRows } = await _db.from('users').select('id,name,role').eq('id', session.user.id).limit(1);
+  const { data: userRows } = await _db.from('users').select('id,name,role').eq('auth_user_id', session.user.id).limit(1);
   currentUser = userRows?.[0] || { id: session.user.id, name: session.user.email, role: '' };
   document.getElementById('user-display').textContent = currentUser.name;
   document.getElementById('login-screen').style.display = 'none';
