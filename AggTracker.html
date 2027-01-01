@@ -377,6 +377,14 @@ button.tst{cursor:pointer;text-align:left;white-space:normal}button.tst:hover{ou
   .rpt-page{box-shadow:none;margin:0}
   .hl{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+/* Show me how */
+.tour-ring{position:fixed;z-index:60;border:3px solid #f5a623;border-radius:8px;box-shadow:0 0 0 4000px rgba(20,30,50,.3);pointer-events:none}   /* clicks go through to the page */
+.tour-card{position:fixed;z-index:61;width:340px;max-width:calc(100vw - 20px);background:#fff;border-radius:10px;border-top:4px solid #1f3864;box-shadow:0 8px 32px rgba(20,30,50,.35);padding:14px 16px}
+.tour-txt{font-size:15px;line-height:1.45;margin-bottom:12px}
+.tour-foot{display:flex;gap:6px;align-items:center}
+.tour-foot .muted{margin-right:auto}
+@media print{#tour-root{display:none!important}}
+#ws-root .tour-btn{position:absolute;right:0;top:-7px}
 </style>
 </head>
 <body>
@@ -430,6 +438,7 @@ button.tst{cursor:pointer;text-align:left;white-space:normal}button.tst:hover{ou
 <div id="modal-root"></div>
 <div id="sum-print"></div>
 <div id="wm-print"></div>
+<div id="tour-root"></div>
 
 <script>
 // ── SUPABASE CONFIG (same project as HMATracker) ───────────────────────────────
@@ -1704,7 +1713,7 @@ function renderWorksheet() {
   </div>
   <div id="ws-print"></div>
   <div class="card" id="ws-root">
-    <div class="section-title">${w.id ? 'Test' : 'New test'} — ${esc(m.name)}${w.mix_design ? '<span class="mixd-tag">MIX DESIGN</span>' : ''}</div>
+    <div class="section-title" style="position:relative">${w.id ? 'Test' : 'New test'} — ${esc(m.name)}${w.mix_design ? '<span class="mixd-tag">MIX DESIGN</span>' : ''}${isViewOnly() ? '' : tourBtn('btn-sm')}</div>
     ${wsStatusBar(w)}
     <div class="ws-head">
       <div class="form-group"><label>Material type</label><input value="${esc(m.name)}" disabled></div>
@@ -2010,6 +2019,7 @@ function renderDashboard() {
       <div class="mat-bar">
         <div class="form-group"><label>Supplier</label><select id="dash-sup" onchange="dashFilter()"><option value="">All suppliers</option>${sups.map(x => `<option ${x === sup ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
         <span class="muted" style="margin-left:auto">Refreshes every minute · last checked ${new Date().toTimeString().slice(0, 5)}</span>
+        ${canApprove() ? tourBtn() : ''}
       </div>
       <div class="section-title">Needs approval</div>
       ${pending.length ? `<table class="data-table"><thead><tr><th>Sent</th><th>Date sampled</th><th class="l">Material</th><th>Sample type</th><th>Location</th><th>Tested by</th><th class="l">Key results</th><th></th></tr></thead><tbody>
@@ -2645,6 +2655,141 @@ async function runImport() {
   } catch (e) { log.innerHTML += `<div class="msg-err">${esc(e.message)}</div>`; }
   btn.disabled = false;
 }
+
+// ══════════════════════════════════════════════════════════════════════════════
+// SHOW ME HOW (guided tour)
+// Only points at the real boxes and buttons: it never types, saves, sends or changes tab. The page stays usable, so a test can be
+// entered while following it. A step finds its boxes again on every frame, because the page is redrawn while people work.
+// ══════════════════════════════════════════════════════════════════════════════
+const $$ = q => [...document.querySelectorAll(q)];
+const wsBtn = t => $$('#ws-root .row .btn').filter(b => b.textContent.trim() === t);
+const TOUR_LAB = [
+  { id: 'pick', at: () => $$('#ws-mat-sup,#ws-mat-src,#ws-mat'), t: 'Pick the supplier, the source and the material. The form changes to match the material.' },
+  { id: 'mix', when: () => !ws.id && wsCanDual(matById(ws.material_id)), at: () => $$('#main-content .mat-bar [onclick="wsMix()"]'),
+    t: () => ws.mix_design ? 'This is a mix design sample, so there is a sample A and a sample B. The app calculates the average.' : 'Only for a mix design sample: click here before you type. You get a sample A and a sample B, and the app calculates the average.' },
+  { id: 'head', at: () => $$('#ws-date,#ws-loc,#ws-type,#ws-by,#ws-tested').map(e => e.parentElement), t: () => `Fill in the date, the ${isSite(matById(ws.material_id)) ? 'test hole' : 'location'}, the sample type and who took the sample.` },
+  { id: 'mass', at: () => $$('#ws-root .ws-mass,#ws-root .wsd-mass'), t: () => ws.method === 'dual' ? 'Type the masses from your paper sheet, for sample A and for sample B.' : 'Type these numbers from your paper sheet.' },
+  { id: 'sieve', at: () => ws.method === 'dual' ? $$('#ws-root .wsd[data-f="ret"]') : ws.method === 'gran' ? $$('#ws-root .wsg[data-f="ret"]') : $$('#ws-root .ws-ret'),
+    t: () => `Type the cumulative mass retained on each ${ws.method === 'gran' ? 'coarse ' : ''}sieve, just like on the paper. Press Tab to go down to the next box. If nothing stayed on the top sieves, leave them empty.` },
+  { id: 'pan', at: () => $$('#ws-pan,#ws-root .wsd[data-f="pan"],#ws-root .wsg[data-f="pan"]'), t: 'The pan is cumulative too: the last sieve plus the pan.' },
+  { id: 'fine', when: () => ws.method === 'gran', at: () => $$('#ws-root .wsg[data-f="fret"],#ws-root .wsg[data-f="fpan"]'), t: 'Do the same for the fine sieves and the fine pan.' },
+  { id: 'pass', at: () => ws.method === 'gran' ? [...document.querySelector('#ws-root .wsg-tbl').querySelectorAll('td.pass')] : $$('#ws-root td[id^="ws-p-"],#ws-root td[id^="ws-p-"] + td,#ws-root td[id^="wsd-a-"],#ws-root td[id^="wsd-a-"] + td'),
+    t: () => 'The app calculates the percent passing as you type.' + (ws.method !== 'gran' && wsTargetFor(matById(ws.material_id), ws.date_sampled) ? ' The target is beside it.' : '') },
+  { id: 'loss', at: () => $$('#ws-o-loss,#wsg-closs,#wsg-floss').map(e => e.parentElement).concat($$('#wsd-l-0,#wsd-l-1')), t: 'Check that the % loss is under 0.3.' },
+  { id: 'send', at: () => $$('#ws-root .row .btn-primary'), until: () => { const e = document.querySelector('#ws-msg .msg-ok'); return !!e && e !== tour.msg; },
+    t: () => `When everything matches the paper, click ${$$('#ws-root .row .btn-primary')[0]?.textContent.trim() || 'the blue button'}. If something is missing, a message tells you what.` },
+  { id: 'back', when: () => !ws.id, at: () => $$('#main-content tr.click[onclick^="wsOpen"]').filter(r => r.closest('.card').textContent.startsWith('Returned')).map(r => r.closest('.card')).slice(0, 1),
+    t: 'If a supervisor sends a test back, it shows up at the top of this page with a note. Click on it, fix the number, and send it again.' },
+];
+// The approval tour follows the person from one screen to the next: dash → sum (test summary) → form (Lab Entry).
+// "click" steps have no Next: they go on when the person clicks the real thing.
+const TOUR_OK = [
+  { s: 'dash', at: () => $$('.dash-tile'), t: 'Here you see how many tests need approval, how many went back to the technician, and how many were approved in the last 7 days.' },
+  { s: 'dash', at: () => $$('#main-content .dv-ok').map(e => e.closest('.muted')).filter(Boolean).slice(0, 1), t: 'The colours compare each test with its target. Green is on target, yellow is close to the limit, and red is over the limit.' },
+  { s: 'dash', at: () => tourPending(), t: 'These tests are waiting for approval. Click on one to check it.', click: 'Click on a test to go on' },
+  { s: 'sum', at: () => $$('#sum-root .ws-tbl').filter(e => e.offsetParent && !e.matches('.wsd-mass,.wsg-part')).slice(0, 1), t: () => $$('#sum-root .wsg-tbl').length ? 'Check the percent passing of each sieve. The OPSS 1010 criteria are on the right.' : 'For each sieve you see the percent passing, the target, the difference and the limit.' },
+  { s: 'sum', at: () => $$('#sum-root .entered-in,#sum-root td.entered').filter(e => e.offsetParent && !e.closest('.wsg-part,.wsg-tbl ~ .wsg-tbl')), t: 'The numbers in blue are the ones the technician typed. Compare them with the paper sheet.' },
+  { s: 'sum', at: () => $$('#sum-root .btn-primary').slice(0, 1), t: 'When you are ready, click Review / approve.', click: 'Click Review / approve to go on' },
+  { s: 'form', at: () => wsBtn('Return to technician'), t: 'If something does not look right, click Return to technician and write a short note. The technician fixes the test and sends it again.' },
+  { s: 'form', at: () => wsBtn('Approve'), t: 'Red does not always mean the test is wrong: the material may have changed. If the numbers match the paper, click Approve. The test goes into the records and the reports.' },
+  { s: 'none', at: () => $$('#main-content .empty-state').slice(0, 1), t: () => ui.dashSup ? 'Nothing is waiting for this supplier. Pick All suppliers to see the others.' : 'Nothing is waiting for approval right now. When a technician sends a test, it shows up here. Start this again then to see the rest.' },
+  { s: 'other', at: () => $$('#sum-root .btn').filter(b => b.textContent.startsWith('Close')).slice(0, 1), t: 'This test is not waiting for approval. Close it, and click on one from the Needs approval list.', click: 'Click Close to go on' },
+  { s: 'approved', at: () => $$('#ws-msg .msg-ok'), t: 'That\'s it, the test is approved. Go back to the Dashboard for the next one.' },
+  { s: 'returned', at: () => $$('.dash-tile.bad'), t: 'That\'s it. The test went back to the technician with your note.' },
+];
+function tourPending() { return $$('#main-content tr.click').filter(r => r.closest('.card') === document.querySelector('#main-content .card')); }
+let tour = null;   // { kind: 'lab' | 'ok', step, stage, testId }
+function tourStage() {   // where the person is in the approval tour; null = somewhere else, so the tour closes
+  const st = id => db.tests.find(x => x.id === id)?.status;
+  const sum = document.getElementById('sum-root');
+  if (sum) return st(sum.dataset.test) === 'pending' ? 'sum' : 'other';
+  if (currentView === 'entry' && ws?.id) {
+    if (ws.status === 'pending') { tour.testId = ws.id; return 'form'; }
+    return ws.id === tour.testId && ws.status === 'approved' ? 'approved' : null;
+  }
+  if (currentView !== 'dashboard') return null;
+  if (tour.testId && st(tour.testId) === 'returned') return 'returned';
+  return tourPending().length ? 'dash' : tour.stage === 'dash' || tour.stage === 'none' || !tour.stage ? 'none' : null;
+}
+function tourSteps() { return tour.kind === 'lab' ? TOUR_LAB.filter(s => !s.when || s.when()) : TOUR_OK.filter(s => s.s === tour.stage); }
+function tourBtn(cls = '') { return `<button class="btn tour-btn ${cls}" onclick="tourStart()">Show me how</button>`; }
+function tourStart() {
+  tourEnd();
+  const ok = canApprove() && (currentView === 'dashboard' || (ws?.id && ws.status === 'pending'));
+  tour = { kind: ok ? 'ok' : 'lab' };
+  document.getElementById('tour-root').innerHTML = `<div class="tour-ring"></div><div class="tour-card" role="dialog" aria-label="Show me how"><div class="tour-txt" aria-live="polite"></div>
+    <div class="tour-foot"><span class="muted"></span><button class="btn btn-sm" onclick="tourEnd()">Close</button><button class="btn btn-sm" onclick="tourGo(-1)">Back</button><button class="btn btn-sm btn-primary" onclick="tourGo(1)">Next</button></div></div>`;
+  if (ok) { tour.stage = tourStage(); if (!tour.stage) return tourEnd(); }
+  tourShow(tourSteps()[0]);
+  document.querySelector('#tour-root .btn-primary').focus({ preventScroll: true });
+  tourFrame();
+}
+function tourEnd() { if (tour) cancelAnimationFrame(tour.raf); tour = null; document.getElementById('tour-root').innerHTML = ''; }
+function tourGo(d) {
+  const l = tourSteps(), n = l[l.indexOf(tour.step) + d];
+  if (n) tourShow(n); else if (d > 0) tourEnd();
+}
+function tourShow(s) {
+  tour.step = s; tour.msg = document.querySelector('#ws-msg .msg-ok');   // an older message does not count as "sent"
+  const l = tourSteps(), i = l.indexOf(s), root = document.getElementById('tour-root');
+  const [, back, next] = root.querySelectorAll('.btn');
+  root.querySelector('.tour-txt').textContent = typeof s.t === 'function' ? s.t() : s.t;
+  const num = TOUR_OK.filter(x => ['dash', 'sum', 'form'].includes(x.s));
+  root.querySelector('.muted').textContent = s.click || (tour.kind === 'lab' ? `${i + 1} of ${l.length}` : num.includes(s) ? `${num.indexOf(s) + 1} of ${num.length}` : '');
+  back.style.display = i > 0 ? '' : 'none';
+  next.style.display = s.click ? 'none' : '';
+  next.textContent = i < l.length - 1 ? 'Next' : 'Done';
+  const els = s.at(); if (!els.length) return;
+  const wrap = els[0].closest('.data-wrap');   // the mix design table scrolls on its own
+  if (wrap) {
+    const g = tourRect(els, false), w = wrap.getBoundingClientRect();
+    if (g.bottom - g.top > w.height) wrap.scrollTop = 0;
+    else if (g.bottom > w.bottom - 8) wrap.scrollTop += g.bottom - w.bottom + 12;
+    else if (g.top < w.top + 60) wrap.scrollTop -= w.top + 60 - g.top;
+  }
+  const r = tourRect(els), h = innerHeight;   // bring it into view, leaving room for the card
+  if (r.top < 70 || r.bottom > h - 190) {
+    const box = els[0].closest('.modal-bg') || window, room = Math.max(70, (h - 190 - (r.bottom - r.top)) / 2);
+    box.scrollBy({ top: r.top - room, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+}
+function tourRect(els, clip = true) {   // the box around all of them (only the part that shows inside a scrolling table)
+  const b = els.map(e => e.getBoundingClientRect());
+  const r = { left: Math.min(...b.map(r => r.left)), top: Math.min(...b.map(r => r.top)), right: Math.max(...b.map(r => r.right)), bottom: Math.max(...b.map(r => r.bottom)) };
+  const w = clip && els[0].closest('.data-wrap')?.getBoundingClientRect();
+  return w ? { left: Math.max(r.left, w.left), top: Math.max(r.top, w.top), right: Math.min(r.right, w.right), bottom: Math.min(r.bottom, w.bottom) } : r;
+}
+function tourFrame() {
+  if (!tour) return;
+  if (!currentUser || (tour.kind === 'lab' && currentView !== 'entry')) return tourEnd();
+  const root = document.getElementById('tour-root'), sum = document.getElementById('sum-root');
+  if (tour.kind === 'ok') {
+    const st = tourStage();
+    if (!st) return tourEnd();
+    if (st !== tour.stage) {
+      tour.stage = st; const l = tourSteps(); tourShow(st === 'dash' ? l[l.length - 1] : l[0]);   // back on the list: straight to "click on one"
+    }
+  } else if (tour.step.id === 'back' && ws?.id) return tourEnd();   // opened the returned test
+  else if (!tourSteps().includes(tour.step)) tourShow(tourSteps()[0]);   // the form changed and this step is gone
+  else if (tour.step.until?.()) tourGo(1);
+  // another window is open on top: wait behind it
+  root.style.display = (tour.kind === 'lab' ? document.querySelector('.modal-bg') : document.querySelector('.modal-bg') && !sum) ? 'none' : '';
+  const ring = root.querySelector('.tour-ring'), card = root.querySelector('.tour-card'), els = tour.step.at();
+  const W = document.documentElement.clientWidth, H = innerHeight, cw = card.offsetWidth, ch = card.offsetHeight, clamp = (v, hi) => Math.max(10, Math.min(v, hi - 10));
+  ring.style.display = els.length ? '' : 'none';
+  let x = (W - cw) / 2, y = (H - ch) / 2;
+  if (els.length) {
+    const r = tourRect(els), p = 6;
+    Object.assign(ring.style, { left: r.left - p + 'px', top: r.top - p + 'px', width: r.right - r.left + 2 * p + 'px', height: r.bottom - r.top + 2 * p + 'px' });
+    x = r.left - p;
+    if (r.bottom + 18 + ch < H) y = r.bottom + 18;
+    else if (r.top - 18 - ch > 0) y = r.top - 18 - ch;
+    else { y = Math.max(r.top, 80); x = r.right + 18 + cw < W ? r.right + 18 : r.left - 18 - cw > 0 ? r.left - 18 - cw : W - cw - 10; if (x === W - cw - 10) y = H; }
+  }
+  card.style.left = clamp(x, W - cw) + 'px'; card.style.top = clamp(y, H - ch) + 'px';
+  tour.raf = requestAnimationFrame(tourFrame);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && tour) tourEnd(); });
 
 // ── BOOT ───────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', boot);
