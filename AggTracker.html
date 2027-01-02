@@ -469,8 +469,8 @@ function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } ca
 
 // ── AUTH ───────────────────────────────────────────────────────────────────────
 function isViewOnly() { return currentUser?.role === 'plant'; }
-// Andres or Mark approve technician results (admin role too)
-function canApprove() { const n = (currentUser?.name || '').trim().toLowerCase().split(/\s+/)[0]; return currentUser?.role === 'admin' || ['andres', 'andrés', 'mark'].includes(n); }
+// Andres, Mark or Dave approve technician results (admin role too)
+function canApprove() { const n = (currentUser?.name || '').trim().toLowerCase().split(/\s+/)[0]; return currentUser?.role === 'admin' || ['andres', 'andrés', 'mark', 'dave'].includes(n); }
 async function signIn() {
   const email = document.getElementById('login-email').value.trim();
   const pwd = document.getElementById('login-pwd').value;
@@ -1146,7 +1146,7 @@ async function deleteTest() {
 //   wash : sample washed first, then cumulative mass retained on every sieve down to 0.075 + pan (LS-602)
 //   rap  : moisture, mass before / after extraction (% AC, 2 dec.), then a washed sieve analysis of the
 //          extracted aggregate from 25.0 down to 0.075
-// Flow: technician → Send for approval (status 'pending') → Andres or Mark → Approve (goes to the records)
+// Flow: technician → Send for approval (status 'pending') → Andres, Mark or Dave → Approve (goes to the records)
 //       or Return to technician (status 'returned', with a note). Raw masses are kept in extra.worksheet.
 // ══════════════════════════════════════════════════════════════════════════════
 const WS_TYPES = ['Production', 'Into Stockpile', 'Shipping', 'Out of Stockpile', 'Stockpile', 'Plant'];
@@ -1567,7 +1567,7 @@ function wsStatusBar(w) {
   const a = w.approval || {};
   if (w.status === 'pending') return `<div class="ws-status st-pending">Sent for approval${a.submitted_by ? ' by ' + esc(a.submitted_by) : ''}${a.submitted_at ? ' on ' + fmtDateTime(a.submitted_at) : ''}. ${canApprove() ? 'Check it against the paper copy, then approve or return it.' : 'Waiting for Andres or Mark.'}</div>`;
   if (w.status === 'returned') return `<div class="ws-status st-returned">Returned by ${esc(a.returned_by || '')}${a.returned_at ? ' on ' + fmtDateTime(a.returned_at) : ''}${a.note ? ': “' + esc(a.note) + '”' : ''}. Fix it and send it again.</div>`;
-  if (w.status === 'approved' && w.id) return `<div class="ws-status st-approved">Approved${a.approved_by ? ' by ' + esc(a.approved_by) : ''}${a.approved_at ? ' on ' + fmtDateTime(a.approved_at) : ''}. It is in the records.${canApprove() ? '' : ' Ask Andres or Mark if it needs a change.'}</div>`;
+  if (w.status === 'approved' && w.id) return `<div class="ws-status st-approved">Approved${a.approved_by ? ' by ' + esc(a.approved_by) : ''}${a.approved_at ? ' on ' + fmtDateTime(a.approved_at) : ''}. It is in the records.${canApprove() ? '' : ' Ask Andres, Mark or Dave if it needs a change.'}</div>`;
   return '';
 }
 function fmtDateTime(iso) { const d = new Date(iso); if (isNaN(d)) return ''; return `${fmtDate(new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10))} ${d.toTimeString().slice(0, 5)}`; }
