@@ -261,6 +261,12 @@ ul.since{margin:0 0 10px 18px;padding:0;font-size:13px;line-height:1.7}
 .rpt-foot{font-size:6.5pt;margin-top:4pt;white-space:pre-line}
 .rpt-chart-title{text-align:center;font-weight:bold;font-size:10pt;margin:2pt 0 0}
 .rpt-ccil{height:.55in;width:1.1in;background-size:170%;background-position:center;background-repeat:no-repeat;margin-top:2pt}
+/* Report / Detailed Report: always one page, on screen and on paper. The chart gives up height when the table is long. */
+.rpt-one{height:10.95in;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.rpt-one>*{flex:none}
+.rpt-one>.rpt-cbox{flex:0 1 auto;min-height:0;display:flex;flex-direction:column}
+.rpt-one>.rpt-cbox .rpt-chart-title{flex:none}
+.rpt-one>.rpt-cbox svg{display:block;flex:0 1 4.48in;min-height:0}
 #ws-print,#sum-print{display:none}
 /* blank worksheet: positions in points, copied from the Worksheet tabs */
 .wm-page{position:relative;width:612pt;height:791pt;overflow:hidden;background:#fff;color:#000;font:8.5pt/1.2 Arial,Helvetica,sans-serif;box-sizing:border-box}
@@ -375,6 +381,10 @@ button.tst{cursor:pointer;text-align:left;white-space:normal}button.tst:hover{ou
   .content{padding:0}
   .rpt-scroll{background:none;padding:0;overflow:visible}
   .rpt-page{box-shadow:none;margin:0}
+  .app,.content{display:block;min-height:0}   /* a flex column of a full page height makes the browser add blank pages */
+  body{min-height:0}
+  .rpt-one{break-inside:avoid}
+  .rpt-ccil{-webkit-print-color-adjust:exact;print-color-adjust:exact}   /* the logo prints even with "Background graphics" off */
   .hl{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 /* Show me how */
@@ -560,7 +570,7 @@ function renderView() {
     el.innerHTML = err + (currentView === 'import' ? renderImport() : '');
     return;
   }
-  if (currentView === 'reports') el.innerHTML = renderReports();
+  if (currentView === 'reports') { el.innerHTML = renderReports(); fitReportChart(); }
   else if (currentView === 'entry') { el.innerHTML = renderWorksheet(); wsCalc(); }
   else if (currentView === 'dashboard') el.innerHTML = renderDashboard();
   else if (currentView === 'data') el.innerHTML = renderData();
@@ -717,6 +727,13 @@ function renderReports() {
   return controls + page + list;
 }
 
+// One page: redraw the chart at full width in the height the table leaves for it
+let rptChart = null;
+function fitReportChart() {
+  const svg = document.querySelector('.rpt-one svg'); if (!svg || !rptChart) return;
+  const w = svg.parentElement.clientWidth - parseFloat(getComputedStyle(svg.parentElement).paddingLeft) * 2, H = Math.floor(svg.getBoundingClientRect().height / w * 700);
+  if (H < 429) svg.outerHTML = gradingChart(rptChart.means, rptChart.specs, null, null, Math.max(220, H));
+}
 function renderReportPage(m, types, tests, tYear, kind) {
   const cfg = reportCfg(m, types[0]) || {};
   const tRow = tYear ? db.targets.find(t => t.material_id === m.id && t.year === tYear) : null;
@@ -772,13 +789,14 @@ function renderReportPage(m, types, tests, tYear, kind) {
   const foot = (cfg.footnotes || []).map(x => `<div class="rpt-foot">${esc(x)}</div>`).join('');
   const means = {}; sieveKeys.forEach(k => { if (st[k].n) means[k] = st[k].mean; });
   const specs = {}; sieveKeys.forEach(k => { const s = parseSpec(rowsCfg[k]?.spec); if (s) specs[k] = s; });
-  return `<div class="rpt-page">
+  rptChart = { means, specs };
+  return `<div class="rpt-page rpt-one">
     <div class="rpt-head"><div class="rpt-logo"><img src="${CAPITAL_LOGO}"></div><div class="rpt-title">Aggregate Sieve Analysis Report</div></div>
     <div class="rpt-box"><div class="rpt-top">
       <div class="rpt-left"><table>${left}</table></div>
       <div class="rpt-right">${table}${foot}</div>
     </div></div>
-    <div class="rpt-box"><div class="rpt-chart-title">SEMI-LOG AGGREGATE GRADING CHART</div>${gradingChart(means, specs)}</div>
+    <div class="rpt-box rpt-cbox"><div class="rpt-chart-title">SEMI-LOG AGGREGATE GRADING CHART</div>${gradingChart(means, specs)}</div>
     <div class="rpt-ccil" style="background-image:url('${CCIL_LOGO}')"></div>
   </div>`;
 }
@@ -811,8 +829,8 @@ function monotonePath(pts) { // Fritsch–Carlson monotone cubic, pts sorted by 
   }
   return d;
 }
-function gradingChart(means, specs, target, band) {
-  const W = 700, H = 430, x0 = 70, x1 = 690, y0 = 40, y1 = 345;
+function gradingChart(means, specs, target, band, H = 430) {
+  const W = 700, x0 = 70, x1 = 690, y0 = 40, y1 = H - Math.max(60, 85 - (430 - H));   // a shorter chart first gives up the white space under it
   let maxS = 26.5;
   Object.keys(means).map(Number).forEach(k => { if (means[String(k)] < 99.95) { const nxt = GRID_SIEVES.find(g => g > k); if (nxt && nxt > maxS) maxS = nxt; } });
   const lmin = Math.log10(0.075), lmax = Math.log10(maxS);
