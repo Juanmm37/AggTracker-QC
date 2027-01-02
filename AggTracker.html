@@ -2848,7 +2848,7 @@ function renderMixLib() {
   const inTol = rows.filter(r => (r.st === 'pending' || r.st === 'changed') && r.prev && !mixDiff(r.m, r.s, r.prev).some(x => x.off) && mixDiff(r.m, r.s, r.prev).some(x => x.d !== null));
   const yrs = [new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1];
   const head = `<div class="card"><div class="section-title">Mix design gradings — ${y} mix designs</div>
-    <div class="info-note">Every material's ${y} mix design sample next to the ${y - 1} mix design. Differences over the limit (±${MIX_TOL_DEF} on every sieve, ±${MIX_TOL['0.075']} on 0.075) are red. Mark approves each material here; HMADesign reads only the approved ones. Densities and crush counts are typed here too, so HMADesign has everything in one place.</div>
+    <div class="info-note">Every material's ${y} mix design sample next to the ${y - 1} mix design. Differences over the limit (±${MIX_TOL_DEF} on every sieve, ±${MIX_TOL['0.075']} on 0.075) are red. The list starts with the materials that had a ${y - 1} mix design; a new material appears here as soon as a ${y} mix design sample is entered for it. Mark approves each material here; HMADesign reads only the approved ones. Densities and crush counts are typed here too, so HMADesign has everything in one place.</div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0">
       <label style="font-weight:700">Year <select onchange="ui.mixYear=+this.value;saveUi();renderView()">${[...new Set([...yrs, y])].sort().map(v => `<option ${v === y ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <span class="badge badge-ok">${cnt('approved')} approved</span>
