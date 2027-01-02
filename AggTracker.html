@@ -2830,8 +2830,8 @@ function mixState(m, y) {   // 'none' | 'pending' | 'approved' | 'changed'
   const same = (a, b) => { const k = o => JSON.stringify(Object.keys(o || {}).sort().map(x => [x, o[x]])); return k(a) === k(b); };   // Supabase jsonb re-orders keys
   return L.test_id === s.id && same(L.grad, mixGradOf(m, s)) && same(L.snap, mixDensOf(m, y, s)) ? 'approved' : 'changed';
 }
-function mixMaterials(y) {   // materials that have (or had) a mix design
-  return db.materials.filter(m => m.active !== false && !isSite(m) && m.family !== 'granular' && (mixByYear(m).length || mixSampleFor(m, y))).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+function mixMaterials(y) {   // last year's materials are the base; a new material shows up as soon as a mix design sample is entered for the year
+  return db.materials.filter(m => m.active !== false && !isSite(m) && m.family !== 'granular' && (mixByYear(m).some(d => d.year === y - 1) || mixSampleFor(m, y))).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
 }
 function mixDiff(m, s, prev) {   // per sieve: { v, p, d, off }
   const keys = [...mixGradKeys(m), ...((m.props || []).includes('fm') ? ['fm'] : [])], out = [];
