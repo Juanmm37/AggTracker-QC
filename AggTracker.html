@@ -433,6 +433,7 @@ button.tst{cursor:pointer;text-align:left;white-space:normal}button.tst:hover{ou
       <button class="nav-btn" onclick="showView('data')">Test Records</button>
       <button class="nav-btn" onclick="showView('reports')">Reports</button>
       <button class="nav-btn" onclick="showView('targets')">Targets &amp; Blank Worksheets</button>
+      <button class="nav-btn" onclick="showView('mixlib')">Mix Design Gradings<span class="nav-badge" id="nav-mix" style="display:none"></span></button>
       <button class="nav-btn" onclick="showView('import')">Import</button>
       <button id="syncNowBtn" class="nav-btn" onclick="syncNow()" title="Sync with cloud"><span class="sync-icon">↻</span></button>
     </div>
@@ -540,7 +541,7 @@ async function syncNow() {
 }
 
 // ── ROUTING ────────────────────────────────────────────────────────────────────
-const VIEWS = ['entry', 'dashboard', 'data', 'reports', 'targets', 'import'];
+const VIEWS = ['entry', 'dashboard', 'data', 'reports', 'targets', 'mixlib', 'import'];
 function showView(v) {
   currentView = v; ui.view = v; saveUi();
   let i = 0;
@@ -551,7 +552,7 @@ function showView(v) {
   renderView();
 }
 function renderView() {
-  updatePendingBadge();
+  updatePendingBadge(); updateMixBadge();
   const el = document.getElementById('main-content');
   if (loadError) {
     const err = `<div class="card"><div class="msg-err">Could not load data: ${esc(loadError)}</div>
@@ -564,6 +565,7 @@ function renderView() {
   else if (currentView === 'dashboard') el.innerHTML = renderDashboard();
   else if (currentView === 'data') el.innerHTML = renderData();
   else if (currentView === 'targets') el.innerHTML = renderTargets();
+  else if (currentView === 'mixlib') el.innerHTML = renderMixLib();
   else if (currentView === 'import') el.innerHTML = renderImport();
 }
 
@@ -2794,6 +2796,133 @@ function tourFrame() {
   tour.raf = requestAnimationFrame(tourFrame);
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && tour) tourEnd(); });
+
+// ══════════════════════════════════════════════════════════════════════════════
+// MIX DESIGN GRADINGS — one tab with every material's mix design sample for a year, compared with last year's mix design.
+// Mark approves here; only approved records (gradation + densities + crush counts) are read by HMADesign's aggregate library.
+// Stored per material: agg_materials.report_cfg.mix_lib[year] = { dens:{Gsb,Gsa,WA,CAA1FF,CAA2FF,UVC,FE,SE}, approved_by, approved_at, test_id, date_sampled, grad:{sieve:%}, snap:{…densities used} }
+// ══════════════════════════════════════════════════════════════════════════════
+const MIX_TOL_DEF = 5, MIX_TOL = { '0.075': 2, fm: 0.2 };   // ± from last year's mix design; change here
+const MIX_DENS = [['Gsb', 'Gsb (bulk SG)', 3], ['Gsa', 'Gsa (apparent SG)', 3], ['WA', 'Water abs. %', 2], ['CAA1FF', 'CAA 1FF %', 0], ['CAA2FF', 'CAA 2FF %', 0], ['UVC', 'UVC %', 1], ['FE', 'F&E %', 1], ['SE', 'SE %', 0]];
+const MIX_FROM_TEST = { CAA1FF: 'crushed', CAA2FF: 'crushed2f', FE: 'fe' };   // filled from the sample's results when not typed
+function isMark() { return (currentUser?.name || '').trim().toLowerCase().split(/\s+/)[0] === 'mark'; }
+function mixTol(k) { return MIX_TOL[k] ?? MIX_TOL_DEF; }
+function mixViewYear() { if (ui.mixYear) return +ui.mixYear; const d = new Date(); return d.getFullYear() + (d.getMonth() >= 8 ? 1 : 0); }
+function mixLibOf(m, y) { return m.report_cfg?.mix_lib?.[y] || {}; }
+// latest mix design sample for the year (waiting for approval or approved), else a design added by hand
+function mixSampleFor(m, y) {
+  const ts = db.tests.filter(t => t.material_id === m.id && isMixDesign(t) && !/discard/i.test(t.comments || '') && (t.status === 'pending' || isApproved(t)) && mixSampleYear(t) === y)
+    .sort((a, b) => (a.date_sampled + (a.created_at || '')) < (b.date_sampled + (b.created_at || '')) ? -1 : 1);
+  if (ts.length) { const t = ts[ts.length - 1]; return { id: t.id, test: t, date: t.date_sampled, values: t.results || {}, sets: ts.length }; }
+  const d = mixDesigns(m).filter(x => mixYear(x) === y && mixAddedHere(x)).pop();
+  return d ? { id: d.id, test: null, date: d.date || '', values: d.values || {}, sets: 1 } : null;
+}
+function mixDensOf(m, y, s) {   // typed value first, else from the sample's own crush / F&E results
+  const L = mixLibOf(m, y), out = {};
+  MIX_DENS.forEach(([k]) => { const v = num(L.dens?.[k]); out[k] = v !== null ? v : (MIX_FROM_TEST[k] && typeof s?.values?.[MIX_FROM_TEST[k]] === 'number' ? s.values[MIX_FROM_TEST[k]] : null); });
+  return out;
+}
+function mixGradKeys(m) { return (m.sieves || []).filter(k => !isNaN(+k)).sort((a, b) => b - a); }
+function mixGradOf(m, s) { const g = {}; mixGradKeys(m).forEach(k => { if (typeof s?.values?.[k] === 'number') g[k] = s.values[k]; }); return g; }
+function mixState(m, y) {   // 'none' | 'pending' | 'approved' | 'changed'
+  const s = mixSampleFor(m, y); if (!s) return 'none';
+  const L = mixLibOf(m, y); if (!L.approved_at) return 'pending';
+  const same = (a, b) => { const k = o => JSON.stringify(Object.keys(o || {}).sort().map(x => [x, o[x]])); return k(a) === k(b); };   // Supabase jsonb re-orders keys
+  return L.test_id === s.id && same(L.grad, mixGradOf(m, s)) && same(L.snap, mixDensOf(m, y, s)) ? 'approved' : 'changed';
+}
+function mixMaterials(y) {   // materials that have (or had) a mix design
+  return db.materials.filter(m => m.active !== false && !isSite(m) && m.family !== 'granular' && (mixByYear(m).length || mixSampleFor(m, y))).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+}
+function mixDiff(m, s, prev) {   // per sieve: { v, p, d, off }
+  const keys = [...mixGradKeys(m), ...((m.props || []).includes('fm') ? ['fm'] : [])], out = [];
+  keys.forEach(k => { const v = s?.values?.[k], p = prev?.values?.[k]; const has = typeof v === 'number', hp = typeof p === 'number';
+    if (!has && !hp) return; const d = has && hp ? +roundUp(v - p, limitDec(k)) : null; out.push({ k, v: has ? v : null, p: hp ? p : null, d, off: d !== null && Math.abs(d) > mixTol(k) + 1e-9 }); });
+  return out;
+}
+function mixDays(iso) { if (!iso) return null; return Math.max(0, Math.round((new Date(todayIso()) - new Date(iso)) / 864e5)); }
+function renderMixLib() {
+  const y = mixViewYear(), mats = mixMaterials(y), mark = isMark() && !isViewOnly();
+  const rows = mats.map(m => ({ m, s: mixSampleFor(m, y), st: mixState(m, y), prev: mixByYear(m).find(d => d.year < y) }));
+  const cnt = k => rows.filter(r => r.st === k).length, waiting = rows.filter(r => r.st === 'pending' || r.st === 'changed');
+  const oldest = Math.max(0, ...waiting.map(r => mixDays(r.s?.date) || 0));
+  const inTol = rows.filter(r => (r.st === 'pending' || r.st === 'changed') && r.prev && !mixDiff(r.m, r.s, r.prev).some(x => x.off) && mixDiff(r.m, r.s, r.prev).some(x => x.d !== null));
+  const yrs = [new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1];
+  const head = `<div class="card"><div class="section-title">Mix design gradings — ${y} mix designs</div>
+    <div class="info-note">Every material's ${y} mix design sample next to the ${y - 1} mix design. Differences over the limit (±${MIX_TOL_DEF} on every sieve, ±${MIX_TOL['0.075']} on 0.075) are red. Mark approves each material here; HMADesign reads only the approved ones. Densities and crush counts are typed here too, so HMADesign has everything in one place.</div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0">
+      <label style="font-weight:700">Year <select onchange="ui.mixYear=+this.value;saveUi();renderView()">${[...new Set([...yrs, y])].sort().map(v => `<option ${v === y ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <span class="badge badge-ok">${cnt('approved')} approved</span>
+      <span class="badge badge-border">${waiting.length} waiting for Mark${waiting.length ? ` · oldest sampled ${oldest} days ago` : ''}</span>
+      ${cnt('none') ? `<span class="badge badge-fail">${cnt('none')} not sampled yet</span>` : ''}
+      ${mark && inTol.length ? `<button class="btn btn-primary" onclick="mixApproveAll()">Approve all within limits (${inTol.length})</button>` : ''}
+    </div></div>`;
+  return head + (rows.length ? rows.map((r, i) => renderMixCard(r, y, i, mark)).join('') : `<div class="card"><div class="info-note">No materials with mix designs yet.</div></div>`);
+}
+function renderMixCard(r, y, i, mark) {
+  const { m, s, st, prev } = r, L = mixLibOf(m, y), ro = isViewOnly() ? 'disabled' : '', days = mixDays(s?.date);
+  const badge = { none: '<span class="badge badge-fail">Not sampled yet</span>', pending: `<span class="badge badge-border">Waiting for Mark${days !== null ? ` · ${days} days since sampled` : ''}</span>`,
+    approved: `<span class="badge badge-ok">Approved by ${esc(L.approved_by || '')} · ${fmtDate((L.approved_at || '').slice(0, 10))}</span>`,
+    changed: '<span class="badge badge-fail">Changed since approval — approve again</span>' }[st];
+  let body = '';
+  if (s) {
+    const df = mixDiff(m, s, prev), lab = k => k === 'fm' ? 'FM' : sieveLabel(k), dec = k => limitDec(k);
+    body += `<div class="data-wrap"><table class="data-table"><tr><th class="l">mm</th>${df.map(x => `<th>${lab(x.k)}</th>`).join('')}</tr>
+      <tr><td class="l"><b>${y} sample</b> ${fmtDate(s.date)} ${s.sets > 1 ? `<span class="muted">(${s.sets} sets, last one shown)</span>` : ''}</td>${df.map(x => `<td>${x.v === null ? '' : roundUp(x.v, dec(x.k))}</td>`).join('')}</tr>
+      <tr class="hist-tgt"><td class="l">${prev ? mixName(prev) : 'no earlier mix design'}</td>${df.map(x => `<td>${x.p === null ? '' : roundUp(x.p, dec(x.k))}</td>`).join('')}</tr>
+      <tr><td class="l"><b>Difference</b></td>${df.map(x => `<td class="${x.d === null ? '' : x.off ? 'dv-off' : 'dv-ok'}">${x.d === null ? '' : (x.d > 0 ? '+' : '') + x.d}</td>`).join('')}</tr></table></div>`;
+    const dv = mixDensOf(m, y, s);
+    body += `<div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0">${MIX_DENS.map(([k, l, d]) => `<label class="form-group" style="margin:0;width:118px"><span style="font-size:11px;font-weight:600;text-transform:uppercase;color:#666">${l}</span>
+      <input type="number" step="any" value="${dv[k] === null ? '' : dv[k]}" ${ro} onchange="mixSetDens('${esc(m.id)}',${y},'${k}',this.value)" ${MIX_FROM_TEST[k] && num(L.dens?.[k]) === null && dv[k] !== null ? 'title="Taken from the sample\'s own result"' : ''}></label>`).join('')}</div>`;
+    body += `<div style="display:flex;gap:10px;align-items:center">${mark ? (st === 'approved' ? `<button class="btn btn-sm" onclick="mixWithdraw('${esc(m.id)}',${y})">Withdraw approval</button>` : `<button class="btn btn-primary" onclick="mixApprove('${esc(m.id)}',${y})">Approve</button>`) : st === 'approved' ? '' : '<span class="muted">Only Mark can approve.</span>'}
+      ${s.test?.status === 'pending' ? '<span class="muted">Approving also approves this test in the records.</span>' : ''}<span id="mixmsg-${i}" class="msg-err" style="display:none"></span></div>`;
+  } else body = `<div class="info-note">No ${y} mix design sample yet. Enter it in Lab Entry and tick "mix design sample".</div>`;
+  return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div class="section-title" style="margin:0">${esc(m.supplier || '')} — ${esc(matLabel(m))}</div>${badge}</div>${body}</div>`;
+}
+async function mixWriteLib(m, y, lib) {
+  const all = Object.assign({}, m.report_cfg?.mix_lib || {}, { [y]: lib });
+  return cfgWrite(m, { mix_lib: all });
+}
+async function mixSetDens(mid, y, k, v) {
+  const m = matById(mid), L = Object.assign({}, mixLibOf(m, y)), s = mixSampleFor(m, y);
+  if (L.approved_at && !confirm('This material is approved. Changing a value removes the approval, and Mark must approve it again. Continue?')) { renderView(); return; }
+  L.dens = Object.assign({}, L.dens || {}, { [k]: v === '' ? null : +v });
+  if (L.approved_at) { L.approved_at = null; L.approved_by = null; }
+  const err = await mixWriteLib(m, y, L); if (err) alert(err);
+  renderView();
+}
+async function mixApprove(mid, y, quiet) {
+  if (!isMark()) return 'Only Mark can approve.';
+  const m = matById(mid), s = mixSampleFor(m, y); if (!s) return 'No sample.';
+  const now = new Date().toISOString();
+  if (s.test && s.test.status === 'pending') {
+    const approval = Object.assign({}, s.test.extra?.approval || {}, { approved_by: currentUser.name, approved_at: now });
+    const out = await _db.from('agg_tests').update({ status: 'approved', extra: Object.assign({}, s.test.extra || {}, { approval }), updated_by: currentUser.name, updated_at: now }).eq('id', s.test.id).select();
+    if (out.error) return out.error.message;
+    db.tests = db.tests.filter(x => x.id !== out.data[0].id).concat(out.data[0]);
+  }
+  const L = Object.assign({}, mixLibOf(m, y), { approved_by: currentUser.name, approved_at: now, test_id: s.id, date_sampled: s.date, grad: mixGradOf(m, s), snap: mixDensOf(m, y, s) });
+  const err = await mixWriteLib(m, y, L);
+  if (err) return err;
+  if (!quiet) renderView();
+  return null;
+}
+async function mixWithdraw(mid, y) {
+  if (!isMark() || !confirm('Withdraw the approval? HMADesign will stop using this material until it is approved again.')) return;
+  const m = matById(mid), L = Object.assign({}, mixLibOf(m, y), { approved_at: null, approved_by: null });
+  const err = await mixWriteLib(m, y, L); if (err) alert(err); renderView();
+}
+async function mixApproveAll() {
+  const y = mixViewYear();
+  const list = mixMaterials(y).filter(m => ['pending', 'changed'].includes(mixState(m, y))).filter(m => { const s = mixSampleFor(m, y), p = mixByYear(m).find(d => d.year < y), df = mixDiff(m, s, p); return p && !df.some(x => x.off) && df.some(x => x.d !== null); });
+  if (!list.length || !confirm(`Approve ${list.length} material(s) whose ${y} sample is within the limits of the ${y - 1} mix design?`)) return;
+  const errs = []; for (const m of list) { const e = await mixApprove(m.id, y, true); if (e) errs.push(`${m.name}: ${e}`); }
+  renderView(); if (errs.length) alert(errs.join('\n'));
+}
+function updateMixBadge() {
+  const b = document.getElementById('nav-mix'); if (!b) return;
+  const y = mixViewYear(), n = mixMaterials(y).filter(m => ['pending', 'changed'].includes(mixState(m, y))).length;
+  b.textContent = n; b.style.display = n ? 'inline-block' : 'none';
+}
 
 // ── BOOT ───────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', boot);
